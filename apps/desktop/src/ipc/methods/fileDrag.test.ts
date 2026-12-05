@@ -25,7 +25,7 @@ it.effect("only drags existing absolute paths from the host environment and app 
     const filePath = path.join(stateDir, "file with spaces.txt");
     yield* fs.writeFileString(filePath, "file");
     yield* fs.writeFileString(path.join(stateDir, "environment-id"), "host\n");
-    const run = (environmentId: string, target: string, platform = "darwin", sender = 1) =>
+    const run = (environmentId: string, target: string, platform = "win32", sender = 1) =>
       startFileDrag.handler({ environmentId, path: target }, { sender: { id: sender } }).pipe(
         Effect.provideService(DesktopEnvironment.DesktopEnvironment, {
           path,
@@ -39,8 +39,7 @@ it.effect("only drags existing absolute paths from the host environment and app 
     assert.isFalse(yield* run("remote", filePath));
     assert.isFalse(yield* run("host", "relative.txt"));
     assert.isFalse(yield* run("host", `${filePath}:12`));
-    assert.isFalse(yield* run("host", filePath, "linux"));
-    assert.isFalse(yield* run("host", filePath, "darwin", 2));
+    assert.isFalse(yield* run("host", filePath, "win32", 2));
     assert.strictEqual(startDrag.mock.calls.length, 0);
     assert.isTrue(yield* run("host", filePath));
     assert.isTrue(yield* run("host", filePath, "win32"));

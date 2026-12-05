@@ -73,11 +73,11 @@ Enable automatic cleanup or run **Delete now** in **Settings → Worktrees → C
 
 ## Is there voice input?
 
-Yes—on-device speech on iOS, Android, and macOS 26+ desktop, or via a paired environment on web/desktop/mobile. See [Voice input](./voice-input.md).
+Yes—on-device speech on iOS and Android, or via a paired environment on web/desktop/mobile. See [Voice input](./voice-input.md).
 
 ## Does it work on Windows, Mac, and Linux?
 
-Yes, all three (desktop app and CLI). Note: there is no standalone `t3` binary for Intel Macs (use the desktop app there), and Windows users can also run agents inside WSL. See [Install](./install.md).
+The Weft desktop app is Windows-only. The server and the web/mobile clients work with hosts on Windows, macOS, or Linux, and Windows users can also run agents inside WSL (there is no standalone `t3` binary for Intel Macs). See [Install](./install.md).
 
 ## Why is my provider not showing up?
 

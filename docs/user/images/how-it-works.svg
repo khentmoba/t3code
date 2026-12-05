@@ -24,7 +24,7 @@
   <text x="40" y="52" class="eyebrow">CLIENTS</text>
   <rect x="40" y="70" width="200" height="72" rx="10" class="card"/>
   <text x="60" y="100" class="label">Desktop app</text>
-  <text x="60" y="122" class="sub">macOS, Windows, Linux</text>
+  <text x="60" y="122" class="sub">Windows</text>
   <rect x="40" y="160" width="200" height="72" rx="10" class="card"/>
   <text x="60" y="190" class="label">Web</text>
   <text x="60" y="212" class="sub">app.t3.codes or local</text>

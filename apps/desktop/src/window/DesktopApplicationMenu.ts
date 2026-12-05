@@ -12,7 +12,6 @@ import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
-import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
@@ -171,13 +170,11 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
 /** @public */
 export const make = Effect.gen(function* () {
   const electronMenu = yield* ElectronMenu.ElectronMenu;
-  const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
   const clientSettings = yield* Effect.serviceOption(DesktopClientSettings.DesktopClientSettings);
   const context = yield* Effect.context<DesktopApplicationMenuRuntimeServices>();
   const runPromise = Effect.runPromiseWith(context);
   const runFork = Effect.runForkWith(context);
-  const runSync = Effect.runSyncWith(context);
 
   const runMenuEffect = <E>(
     action: string,
@@ -208,11 +205,7 @@ export const make = Effect.gen(function* () {
       event: Electron.KeyboardEvent,
     ) => {
       if (event.triggeredByAccelerator === true) {
-        // Chromium pastes this chord itself except on macOS. Paste synchronously there:
-        // a renderer round trip can land after the terminal's own clipboard read.
-        if (environment.platform === "darwin") {
-          runSync(electronMenu.pasteAndMatchStyle);
-        }
+        // Chromium pastes this chord itself.
         return;
       }
       runMenuEffect("paste-as-text", dispatchMenuAction("paste-as-text"));
@@ -225,50 +218,16 @@ export const make = Effect.gen(function* () {
     };
     const template: Electron.MenuItemConstructorOptions[] = [];
 
-    if (environment.platform === "darwin") {
-      template.push({
-        label: environment.displayName,
+    template.push(
+      {
+        label: m(msg({ context: "menu bar title" })`File`),
         submenu: [
-          { role: "about", label: m(msg`About ${{ appName: environment.displayName }}`) },
-          {
-            label: m(msg("Check for Updates...")),
-            click: checkForUpdatesClick,
-          },
-          { type: "separator" },
           {
             label: m(msg("Settings...")),
             accelerator: "CmdOrCtrl+,",
             click: settingsClick,
           },
-          { type: "separator" },
-          { role: "services", label: m(msg({ context: "macOS app menu item" })`Services`) },
-          { type: "separator" },
-          { role: "hide", label: m(msg`Hide ${{ appName: environment.displayName }}`) },
-          { role: "hideOthers", label: m(msg("Hide Others")) },
-          {
-            role: "unhide",
-            label: m(msg({ context: "macOS app menu item, shows hidden apps" })`Show All`),
-          },
-          { type: "separator" },
-          { role: "quit", label: m(msg`Quit ${{ appName: environment.displayName }}`) },
-        ],
-      });
-    }
-
-    template.push(
-      {
-        label: m(msg({ context: "menu bar title" })`File`),
-        submenu: [
-          ...(environment.platform === "darwin"
-            ? []
-            : [
-                {
-                  label: m(msg("Settings...")),
-                  accelerator: "CmdOrCtrl+,",
-                  click: settingsClick,
-                },
-                { type: "separator" as const },
-              ]),
+          { type: "separator" as const },
           {
             label: m(msg("Close Developer Tools")),
             accelerator: "CmdOrCtrl+W",
@@ -281,15 +240,10 @@ export const make = Effect.gen(function* () {
             },
           },
           // Cmd/Ctrl+W belongs to the renderer's tab close; it must never close the window.
-          environment.platform === "darwin"
-            ? { label: m(msg("Close Window")), click: (_item, window) => window?.close() }
-            : {
-                role: "quit",
-                label:
-                  environment.platform === "win32"
-                    ? m(msg({ context: "File menu item, quits the app" })`Exit`)
-                    : m(msg("Quit")),
-              },
+          {
+            role: "quit",
+            label: m(msg({ context: "File menu item, quits the app" })`Exit`),
+          },
         ],
       },
       {
@@ -309,18 +263,6 @@ export const make = Effect.gen(function* () {
           { role: "delete", label: m(msg({ context: "Edit menu item" })`Delete`) },
           { type: "separator" },
           { role: "selectAll", label: m(msg({ context: "Edit menu item" })`Select All`) },
-          ...(environment.platform === "darwin"
-            ? [
-                { type: "separator" as const },
-                {
-                  label: m(msg({ context: "menu, text-to-speech" })`Speech`),
-                  submenu: [
-                    { role: "startSpeaking" as const, label: m(msg("Start Speaking")) },
-                    { role: "stopSpeaking" as const, label: m(msg("Stop Speaking")) },
-                  ],
-                },
-              ]
-            : []),
         ],
       },
       {
@@ -339,7 +281,7 @@ export const make = Effect.gen(function* () {
           },
           {
             label: m(msg("Toggle Developer Tools")),
-            accelerator: environment.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I",
+            accelerator: "Ctrl+Shift+I",
             click: mainContentsClick("toggleDevTools"),
           },
           { type: "separator" },
@@ -351,16 +293,6 @@ export const make = Effect.gen(function* () {
             visible: false,
             click: zoomClick("in"),
           },
-          ...(environment.platform === "darwin"
-            ? [
-                {
-                  label: m(msg("Zoom In")),
-                  accelerator: "CmdOrCtrl+Shift+=",
-                  visible: false,
-                  click: zoomClick("in"),
-                },
-              ]
-            : []),
           { label: m(msg("Zoom Out")), accelerator: "CmdOrCtrl+-", click: zoomClick("out") },
           // Keypad codes do not match number-row accelerators.
           {
@@ -386,7 +318,6 @@ export const make = Effect.gen(function* () {
         ],
       },
       {
-        // Electron's default Window submenu adds a Ctrl+W close role off macOS.
         role: "windowMenu",
         label: m(msg({ context: "menu bar title" })`Window`),
         submenu: [
@@ -395,12 +326,6 @@ export const make = Effect.gen(function* () {
             role: "zoom",
             label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),
           },
-          ...(environment.platform === "darwin"
-            ? [
-                { type: "separator" as const },
-                { role: "front" as const, label: m(msg("Bring All to Front")) },
-              ]
-            : []),
         ],
       },
       {

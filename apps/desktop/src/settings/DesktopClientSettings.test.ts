@@ -81,7 +81,7 @@ function layer(baseDir: string) {
   const layerEnvironment = DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
     homeDirectory: baseDir,
-    platform: "darwin",
+    platform: "win32",
     processArch: "x64",
     appVersion: "1.2.3",
     appPath: "/repo",

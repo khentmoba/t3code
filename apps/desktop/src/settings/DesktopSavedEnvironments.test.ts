@@ -92,7 +92,6 @@ function layerSafeStorageFor(input: {
       }
       return Effect.succeed(decoded.slice("enc:".length));
     },
-    selectedStorageBackend: Effect.succeedNone,
   } satisfies ElectronSafeStorage.ElectronSafeStorage["Service"]);
 }
 
@@ -108,7 +107,7 @@ function layer(
   const layerEnvironment = DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
     homeDirectory: baseDir,
-    platform: "darwin",
+    platform: "win32",
     processArch: "x64",
     appVersion: "1.2.3",
     appPath: "/repo",

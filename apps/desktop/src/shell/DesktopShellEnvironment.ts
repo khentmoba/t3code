@@ -1,11 +1,7 @@
 import { DesktopShellEnvironmentSnapshot, ShellEnvironmentPatch } from "@t3tools/contracts";
 import {
   applyShellEnvironment,
-  buildEnvironmentCaptureCommand,
-  listExistingPosixCliDirs,
-  listLoginShellCandidates,
   mergePathValues,
-  readUserLoginShell,
   setWindowsPath,
   windowsEnvironmentValueCommand,
 } from "@t3tools/shared/shell";
@@ -100,40 +96,6 @@ export class DesktopShellEnvironment extends Context.Service<
   }
 >()("@t3tools/desktop/shell/DesktopShellEnvironment") {}
 
-const LOGIN_SHELL_ENV_NAMES = [
-  "PATH",
-  "ANDROID_HOME",
-  "ANDROID_SDK_ROOT",
-  "DBUS_SESSION_BUS_ADDRESS",
-  "DISPLAY",
-  "LANG",
-  "LC_ALL",
-  "LC_CTYPE",
-  "SSH_AUTH_SOCK",
-  "HOMEBREW_PREFIX",
-  "HOMEBREW_CELLAR",
-  "HOMEBREW_REPOSITORY",
-  "XDG_CONFIG_HOME",
-  "XDG_CURRENT_DESKTOP",
-  "XDG_DATA_HOME",
-  "XDG_RUNTIME_DIR",
-  "XDG_SESSION_DESKTOP",
-  "XDG_SESSION_TYPE",
-  "WAYLAND_DISPLAY",
-  "SSL_CERT_FILE",
-  "SSL_CERT_DIR",
-  "NODE_EXTRA_CA_CERTS",
-  "T3CODE_TELEMETRY_ENABLED",
-  "DO_NOT_TRACK",
-  "T3CODE_FEATURE_FLAGS",
-  "T3CODE_RELEASE_BASE_URL",
-  "__MISE_DIFF",
-  "JAVA_HOME",
-  "PNPM_HOME",
-  "AZURE_CONFIG_DIR",
-  "GH_CONFIG_DIR",
-  "GLAB_CONFIG_DIR",
-] as const;
 const WINDOWS_PROFILE_ENV_NAMES = [
   "PATH",
   "FNM_DIR",
@@ -141,14 +103,10 @@ const WINDOWS_PROFILE_ENV_NAMES = [
   "T3CODE_TELEMETRY_ENABLED",
   "DO_NOT_TRACK",
 ] as const;
-const LOCALE_ENV_NAMES = ["LANG", "LC_ALL", "LC_CTYPE"] as const;
-const ANDROID_SDK_ENV_NAMES = ["ANDROID_HOME", "ANDROID_SDK_ROOT"] as const;
-const FALLBACK_LC_CTYPE = "en_US.UTF-8";
 const WINDOWS_SHELL_CANDIDATES = ["pwsh.exe", "powershell.exe"] as const;
 const LOGIN_SHELL_TIMEOUT = Duration.seconds(5);
 // A profile can be slow only while the machine boots; one longer wait covers it.
 const SLOW_LOGIN_SHELL_TIMEOUT = Duration.seconds(20);
-const LAUNCHCTL_TIMEOUT = Duration.seconds(2);
 const PROCESS_TERMINATE_GRACE = Duration.seconds(1);
 const STARTUP_PROBE: ProbeBudget = {
   timeout: LOGIN_SHELL_TIMEOUT,
@@ -177,23 +135,6 @@ const nonEmptyPath = (value: string | null | undefined): Option.Option<string> =
 
 const readEnvPath = (env: NodeJS.ProcessEnv): Option.Option<string> =>
   nonEmptyPath(env.PATH ?? env.Path ?? env.path);
-
-const normalizeRuntimeDir = (value: string): string => value.replace(/\/+$/u, "");
-
-const linuxRuntimeDirCandidates = (
-  env: NodeJS.ProcessEnv,
-  uid: number | undefined,
-): ReadonlyArray<string> => {
-  const candidates: string[] = [];
-  const fromEnv = trimNonEmpty(env.XDG_RUNTIME_DIR);
-  if (Option.isSome(fromEnv)) {
-    candidates.push(normalizeRuntimeDir(fromEnv.value));
-  }
-  if (uid !== undefined) {
-    candidates.push(`/run/user/${uid}`);
-  }
-  return candidates.filter((candidate) => candidate.length > 0);
-};
 
 const mergePaths = (
   platform: NodeJS.Platform,
@@ -356,59 +297,6 @@ const runCommandOutput = Effect.fn("desktop.shellEnvironment.runCommandOutput")(
   });
 });
 
-const orEmptyOnFailure = <R>(
-  effect: Effect.Effect<
-    string,
-    DesktopShellEnvironmentCommandError | DesktopShellEnvironmentCommandTimeoutError,
-    R
-  >,
-): Effect.Effect<string, never, R> =>
-  effect.pipe(
-    Effect.catchTags({
-      DesktopShellEnvironmentCommandError: (error) =>
-        logShellEnvironmentCommandError(error).pipe(Effect.as("")),
-      DesktopShellEnvironmentCommandTimeoutError: (error) =>
-        logShellEnvironmentCommandError(error).pipe(Effect.as("")),
-    }),
-  );
-
-const readLoginShellEnvironment = (
-  shell: string,
-  names: ReadonlyArray<string>,
-  env: NodeJS.ProcessEnv,
-  timeout: Duration.Duration,
-  terminateGrace: Duration.Duration,
-): Effect.Effect<
-  EnvironmentPatch,
-  DesktopShellEnvironmentCommandTimeoutError,
-  ChildProcessSpawner.ChildProcessSpawner
-> =>
-  names.length === 0
-    ? Effect.succeed({})
-    : runCommandOutput({
-        probe: "login-shell",
-        command: shell,
-        args: ["-ilc", buildEnvironmentCaptureCommand(shell, names)],
-        env,
-        timeout,
-        terminateGrace,
-      }).pipe(
-        Effect.catchTags({
-          DesktopShellEnvironmentCommandError: (error) =>
-            logShellEnvironmentCommandError(error).pipe(Effect.as("")),
-        }),
-        Effect.map((output) => extractEnvironment(output, names)),
-      );
-
-const readLaunchctlPath = (env: NodeJS.ProcessEnv) =>
-  runCommandOutput({
-    env,
-    probe: "launchctl-path",
-    command: "/bin/launchctl",
-    args: ["getenv", "PATH"],
-    timeout: LAUNCHCTL_TIMEOUT,
-  }).pipe(orEmptyOnFailure, Effect.map(trimNonEmpty));
-
 const readWindowsEnvironment = Effect.fn("desktop.shellEnvironment.readWindowsEnvironment")(
   function* (
     names: ReadonlyArray<string>,
@@ -517,172 +405,6 @@ const installWindowsEnvironment = Effect.fn("desktop.shellEnvironment.installWin
   },
 );
 
-const listUserShells = (env: NodeJS.ProcessEnv): ReadonlyArray<string> =>
-  [env.SHELL?.trim(), readUserLoginShell()].filter((shell): shell is string => Boolean(shell));
-
-const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosixEnvironment")(
-  function* (
-    config: ShellEnvironmentConfig,
-  ): Effect.fn.Return<
-    ShellDiscovery,
-    never,
-    ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
-  > {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const shellEnvironment: EnvironmentPatch = {};
-    const userShells = listUserShells(config.env);
-
-    let answeredBy: string | undefined;
-    let waitedForSlowShell = false;
-    for (const shell of listLoginShellCandidates(config.platform, config.env.SHELL)) {
-      const read = (timeout: Duration.Duration) =>
-        readLoginShellEnvironment(
-          shell,
-          LOGIN_SHELL_ENV_NAMES,
-          config.env,
-          timeout,
-          config.budget.terminateGrace,
-        );
-      Object.assign(
-        shellEnvironment,
-        yield* read(config.budget.timeout).pipe(
-          Effect.catchTags({
-            DesktopShellEnvironmentCommandTimeoutError: (error) => {
-              const slowTimeout = waitedForSlowShell ? undefined : config.budget.slowTimeout;
-              waitedForSlowShell = true;
-              return logShellEnvironmentCommandError(error).pipe(
-                Effect.andThen(slowTimeout ? read(slowTimeout) : Effect.succeed({})),
-              );
-            },
-          }),
-          Effect.catchTags({
-            DesktopShellEnvironmentCommandTimeoutError: (error) =>
-              logShellEnvironmentCommandError(error).pipe(Effect.as({})),
-          }),
-        ),
-      );
-      if (shellEnvironment.PATH) {
-        answeredBy = shell;
-        break;
-      }
-    }
-
-    const launchctlPath =
-      config.platform === "darwin" && !shellEnvironment.PATH
-        ? yield* readLaunchctlPath(config.env)
-        : Option.none<string>();
-    const probedPath = nonEmptyPath(shellEnvironment.PATH).pipe(Option.orElse(() => launchctlPath));
-    const mergedPath = mergePaths(config.platform, [
-      probedPath,
-      readEnvPath(config.env),
-      Option.isNone(probedPath)
-        ? nonEmptyPath(listExistingPosixCliDirs(config.env, config.platform).join(":"))
-        : Option.none(),
-    ]);
-
-    if (Option.isSome(mergedPath)) {
-      config.env.PATH = mergedPath.value;
-    }
-    if (!config.env.SSH_AUTH_SOCK && shellEnvironment.SSH_AUTH_SOCK) {
-      config.env.SSH_AUTH_SOCK = shellEnvironment.SSH_AUTH_SOCK;
-    }
-
-    const shellPreferredEnvNames = [
-      "DBUS_SESSION_BUS_ADDRESS",
-      "XDG_CURRENT_DESKTOP",
-      "XDG_SESSION_DESKTOP",
-      "XDG_SESSION_TYPE",
-      // Forward mise's PATH delta too, or mise x can rebuild PATH into a recursive same-named wrapper.
-      "__MISE_DIFF",
-    ] as const;
-    for (const name of shellPreferredEnvNames) {
-      if (shellEnvironment[name]) {
-        config.env[name] = shellEnvironment[name];
-      }
-    }
-
-    for (const name of [
-      "DISPLAY",
-      "HOMEBREW_PREFIX",
-      "HOMEBREW_CELLAR",
-      "HOMEBREW_REPOSITORY",
-      "XDG_CONFIG_HOME",
-      "XDG_DATA_HOME",
-      "XDG_RUNTIME_DIR",
-      "WAYLAND_DISPLAY",
-      // Shell CA settings are required by Node/OpenSSL builds without bundled roots for registry TLS.
-      "SSL_CERT_FILE",
-      "SSL_CERT_DIR",
-      "NODE_EXTRA_CA_CERTS",
-      "JAVA_HOME",
-      "PNPM_HOME",
-      // Source-control CLIs read their login and defaults from these.
-      "AZURE_CONFIG_DIR",
-      "GH_CONFIG_DIR",
-      "GLAB_CONFIG_DIR",
-      "T3CODE_TELEMETRY_ENABLED",
-      "DO_NOT_TRACK",
-      "T3CODE_FEATURE_FLAGS",
-      "T3CODE_RELEASE_BASE_URL",
-    ] as const) {
-      if (!config.env[name] && shellEnvironment[name]) {
-        config.env[name] = shellEnvironment[name];
-      }
-    }
-
-    // The device host picks the Android SDK from ANDROID_HOME before ANDROID_SDK_ROOT,
-    // so a profile-only ANDROID_HOME must not shadow an inherited ANDROID_SDK_ROOT.
-    if (ANDROID_SDK_ENV_NAMES.every((name) => Option.isNone(trimNonEmpty(config.env[name])))) {
-      for (const name of ANDROID_SDK_ENV_NAMES) {
-        const value = trimNonEmpty(shellEnvironment[name]);
-        if (Option.isSome(value)) {
-          config.env[name] = value.value;
-        }
-      }
-    }
-
-    // Hydrate locale variables together; inherited LC_ALL can override LANG or LC_CTYPE.
-    if (
-      config.platform === "darwin" &&
-      LOCALE_ENV_NAMES.every((name) => Option.isNone(trimNonEmpty(config.env[name])))
-    ) {
-      for (const name of LOCALE_ENV_NAMES) {
-        const value = trimNonEmpty(shellEnvironment[name]);
-        if (Option.isSome(value)) {
-          config.env[name] = value.value;
-        }
-      }
-
-      // launchd lacks locale; UTF-8 LC_CTYPE fixes pbcopy's MacRoman decoding without changing C formatting or collation.
-      if (LOCALE_ENV_NAMES.every((name) => Option.isNone(trimNonEmpty(config.env[name])))) {
-        config.env.LC_CTYPE = FALLBACK_LC_CTYPE;
-      }
-    }
-
-    if (
-      config.platform === "linux" &&
-      Option.isNone(trimNonEmpty(config.env.DBUS_SESSION_BUS_ADDRESS))
-    ) {
-      for (const runtimeDir of linuxRuntimeDirCandidates(config.env, process.getuid?.())) {
-        const dbusSessionBusPath = `${runtimeDir}/bus`;
-        const busExists = yield* fileSystem
-          .exists(dbusSessionBusPath)
-          .pipe(Effect.orElseSucceed(() => false));
-        if (busExists) {
-          config.env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${dbusSessionBusPath}`;
-          break;
-        }
-      }
-    }
-
-    const prepared = Option.isSome(trimNonEmpty(shellEnvironment.PATH));
-    return {
-      prepared,
-      fromUserShell: prepared && answeredBy !== undefined && userShells.includes(answeredBy),
-    };
-  },
-);
-
 /** `fromUserShell` is false when only a fallback shell answered, whose PATH can miss folders. */
 interface ShellDiscovery {
   readonly prepared: boolean;
@@ -695,15 +417,7 @@ const installShellEnvironment = (
   ShellDiscovery,
   never,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
-> => {
-  if (config.platform === "win32") {
-    return installWindowsEnvironment(config);
-  }
-  if (config.platform === "darwin" || config.platform === "linux") {
-    return installPosixEnvironment(config);
-  }
-  return Effect.succeed({ prepared: false, fromUserShell: false });
-};
+> => installWindowsEnvironment(config);
 
 const ShellEnvironmentCache = Schema.fromJsonString(
   Schema.Struct({
@@ -747,21 +461,6 @@ export const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const scope = yield* Scope.Scope;
   const env = process.env;
-  const isLinuxAppImage =
-    environment.platform === "linux" && (env.APPIMAGE !== undefined || env.APPDIR !== undefined);
-  const appDir = env.APPDIR?.replace(/\/+$/u, "");
-  const stripAppImagePaths = (target: NodeJS.ProcessEnv) => {
-    if (!isLinuxAppImage || target.PATH === undefined) return;
-    // Cached PATHs can outlive the AppImage mount that originally contributed them.
-    const kept = target.PATH.split(":").filter(
-      (entry) =>
-        !(appDir && (entry === appDir || entry.startsWith(`${appDir}/`))) &&
-        !/^\/tmp\/\.mount_T3-[^/]+(?:\/|$)/u.test(entry),
-    );
-    if (kept.length > 0) target.PATH = kept.join(":");
-    else delete target.PATH;
-  };
-  stripAppImagePaths(env);
   const inherited = { ...env };
   const key = encodeCacheKey([
     environment.platform,
@@ -795,7 +494,7 @@ export const make = Effect.gen(function* () {
     yield* PubSub.publish(changes, message);
   });
   // A fallback shell's PATH can miss folders the user's own shell adds, so keep asking that shell.
-  const awaitsUserShell = environment.platform === "win32" || listUserShells(inherited).length > 0;
+  const awaitsUserShell = true;
   const settled = ({ prepared, fromUserShell }: ShellDiscovery) =>
     fromUserShell || (prepared && !awaitsUserShell);
   const probe = Effect.fn("desktop.shellEnvironment.refresh")(
@@ -809,7 +508,6 @@ export const make = Effect.gen(function* () {
       });
       const { prepared } = discovery;
       const final = settled(discovery);
-      stripAppImagePaths(fresh);
       const patch: ShellEnvironmentPatch = Object.fromEntries(
         Object.keys(ShellEnvironmentPatch.fields).map((name) => [name, fresh[name] ?? null]),
       );
@@ -902,7 +600,6 @@ export const make = Effect.gen(function* () {
             return typeof value === "string" ? [[name, value]] : [];
           }),
         );
-        stripAppImagePaths(cached);
         const baseline = { ...inherited };
         const cachedPath = cached.PATH;
         if (cachedPath) {

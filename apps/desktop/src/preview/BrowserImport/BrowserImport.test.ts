@@ -1,5 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off - Builds real DPAPI fixtures with
+// PowerShell and encrypts cookies with the same OSCrypt primitives under test.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeSqlite from "node:sqlite";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { BrowserImportSource, DesktopPreviewImportCookiesInputSchema } from "@t3tools/contracts";
@@ -9,36 +12,16 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import * as Cipher from "effect/crypto/Cipher";
-import * as Digest from "effect/crypto/Digest";
-import * as Kdf from "effect/crypto/Kdf";
-import { vi } from "vite-plus/test";
 
 import * as BrowserSession from "../BrowserSession.ts";
 import { readManagedPolicyFile } from "@t3tools/shared/managedPolicyFile";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as BrowserImport from "./BrowserImport.ts";
-import { LinuxBrowserSecretPath } from "./LinuxBrowserSecret.ts";
 import { BROWSER_IMPORT_SOURCES, sourcePathContext } from "./Sources.ts";
-import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 const helium = BROWSER_IMPORT_SOURCES.find((source) => source.id === "helium")!;
 const encodeImportSource = Schema.encodeSync(BrowserImportSource);
 const decodeDesktopImportInput = Schema.decodeUnknownSync(DesktopPreviewImportCookiesInputSchema);
-const chromiumKeychainSecret = "fixture-chromium-keychain-secret";
-
-vi.mock("@napi-rs/keyring", () => ({
-  AsyncEntry: class {
-    readonly getPassword: () => Promise<string | undefined>;
-
-    constructor(service: string, account: string) {
-      this.getPassword = async () =>
-        service === "Chromium Safe Storage" && account === "Chromium"
-          ? chromiumKeychainSecret
-          : undefined;
-    }
-  },
-}));
 
 const cookie = {
   url: "https://rejected.example/path",
@@ -67,13 +50,23 @@ const layerRejectedBeforeSession = Layer.succeed(
 const withImporter = Effect.fnUntraced(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-import-" });
-  const layerEnvironment = Layer.succeed(HostProcess.Environment, { HOME: home });
+  const layerEnvironment = Layer.succeed(HostProcess.Environment, {
+    HOME: home,
+    USERPROFILE: home,
+    APPDATA: home,
+    LOCALAPPDATA: home,
+  });
   const context = yield* sourcePathContext.pipe(
-    Effect.provideService(HostProcess.Environment, { HOME: home }),
-    Effect.provideService(HostProcess.Platform, "darwin"),
+    Effect.provideService(HostProcess.Environment, {
+      HOME: home,
+      USERPROFILE: home,
+      APPDATA: home,
+      LOCALAPPDATA: home,
+    }),
+    Effect.provideService(HostProcess.Platform, "win32"),
   );
   const root = helium.userDataDirectory(context);
-  if (root === undefined) throw new Error("Helium has no macOS user-data directory");
+  if (root === undefined) throw new Error("Helium has no Windows user-data directory");
   yield* fileSystem.makeDirectory(`${root}/Default`, { recursive: true });
   yield* fileSystem.writeFileString(`${root}/Default/Cookies`, "db");
 
@@ -83,8 +76,7 @@ const withImporter = Effect.fnUntraced(function* () {
         Layer.provide(layerRejectedBeforeSession),
         Layer.provide(DesktopManagedPolicy.layerTest()),
         Layer.provide(layerEnvironment),
-        Layer.provide(Layer.succeed(HostProcess.Platform, "darwin")),
-        Layer.provide(Layer.succeed(HostProcess.ExecutablePath, "/Applications/Weft.app")),
+        Layer.provide(Layer.succeed(HostProcess.Platform, "win32")),
         Layer.provide(NodeServices.layer),
       ),
     ),
@@ -93,38 +85,56 @@ const withImporter = Effect.fnUntraced(function* () {
 });
 
 describe("BrowserImport.importCookies", () => {
+  const gcmKey = Buffer.from("0123456789abcdef0123456789abcdef");
+  const encryptWindowsV10 = (value: string, key: Buffer): Buffer => {
+    const nonce = Buffer.from("0123456789ab");
+    const cipher = NodeCrypto.createCipheriv("aes-256-gcm", key, nonce);
+    const encrypted = Buffer.concat([cipher.update(value), cipher.final()]);
+    return Buffer.concat([Buffer.from("v10"), nonce, encrypted, cipher.getAuthTag()]);
+  };
+  const protectWithDpapi = (key: Buffer): Buffer => {
+    const script =
+      "Add-Type -AssemblyName System.Security;" +
+      "$b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim());" +
+      "$p=[Security.Cryptography.ProtectedData]::Protect($b,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser);" +
+      "[Console]::Out.Write([Convert]::ToBase64String($p))";
+    const result = NodeChildProcess.spawnSync(
+      "powershell.exe",
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+      { input: key.toString("base64"), encoding: "utf8" },
+    );
+    if (result.status !== 0) throw new Error(`DPAPI Protect failed: ${result.stderr}`);
+    return Buffer.from(result.stdout.trim(), "base64");
+  };
+
   it.effect.each([
-    { platform: "linux", cookiePath: "Cookies", directory: "Default" },
-    { platform: "linux", cookiePath: "Network/Cookies", directory: "Default" },
-    { platform: "darwin", cookiePath: "Network/Cookies", directory: "Default" },
-    { platform: "linux", cookiePath: "Cookies", directory: "Whitespace profile " },
+    { cookiePath: "Cookies", directory: "Default" },
+    { cookiePath: "Network/Cookies", directory: "Default" },
+    { cookiePath: "Cookies", directory: "Whitespace profile " },
   ] as const)(
-    "discovers and imports Chromium cookies on $platform from $cookiePath in '$directory'",
-    ({ platform, cookiePath, directory }) =>
+    "discovers and imports Helium cookies on win32 from $cookiePath in '$directory'",
+    ({ cookiePath, directory }) =>
       Effect.gen(function* () {
+        if (
+          NodeChildProcess.spawnSync("powershell.exe", ["-NoProfile", "-Command", "exit 0"])
+            .status !== 0
+        )
+          return;
         const fileSystem = yield* FileSystem.FileSystem;
-        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-chromium-" });
-        const root =
-          platform === "darwin"
-            ? `${home}/Library/Application Support/Chromium`
-            : `${home}/.config/chromium`;
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-helium-" });
+        const root = `${home}/imput/Helium/User Data`;
         yield* fileSystem.makeDirectory(`${root}/${directory}/Network`, { recursive: true });
+        const protectedKey = yield* Effect.sync(() => protectWithDpapi(gcmKey));
         yield* fileSystem.writeFileString(
           `${root}/Local State`,
-          JSON.stringify({ profile: { info_cache: { [directory]: { name: "Personal" } } } }),
+          JSON.stringify({
+            os_crypt: {
+              encrypted_key: Buffer.concat([Buffer.from("DPAPI"), protectedKey]).toString("base64"),
+            },
+            profile: { info_cache: { [directory]: { name: "Personal" } } },
+          }),
         );
-        const kdf = yield* Kdf.Kdf;
-        const cipher = yield* Cipher.Cipher;
-        const keyBytes = yield* kdf.derive(
-          Kdf.pbkdf2({ hash: Digest.sha1, iterations: platform === "darwin" ? 1003 : 1 }),
-          Buffer.from(platform === "darwin" ? chromiumKeychainSecret : "peanuts"),
-          { salt: Buffer.from("saltysalt"), length: 16 },
-        );
-        const key = yield* Cipher.key(Cipher.aes128Cbc, keyBytes);
-        const ciphertext = yield* cipher.encrypt(key, Buffer.from("fixture-session"), {
-          iv: Buffer.alloc(16, 0x20),
-        });
-        const value = Buffer.concat([Buffer.from("v10"), ciphertext]);
+        const value = encryptWindowsV10("fixture-session", gcmKey);
         yield* Effect.sync(() => {
           using database = new NodeSqlite.DatabaseSync(`${root}/${directory}/${cookiePath}`);
           database.exec(`
@@ -138,7 +148,7 @@ describe("BrowserImport.importCookies", () => {
           `);
           database
             .prepare("insert into cookies values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .run("chromium.example", "session", "", value, "/", 0, 1, 1, 1, "");
+            .run("helium.example", "session", "", value, "/", 0, 1, 1, 1, "");
         });
 
         const written: Electron.CookiesSetDetails[] = [];
@@ -169,16 +179,20 @@ describe("BrowserImport.importCookies", () => {
                 }),
               ),
               Layer.provide(DesktopManagedPolicy.layerTest()),
-              Layer.provide(Layer.succeed(HostProcess.Environment, { HOME: home })),
-              Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
-              Layer.provide(Layer.succeed(HostProcess.ExecutablePath, "/fixture/t3code")),
+              Layer.provide(
+                Layer.succeed(HostProcess.Environment, {
+                  HOME: home,
+                  USERPROFILE: home,
+                  APPDATA: home,
+                  LOCALAPPDATA: home,
+                }),
+              ),
+              Layer.provide(Layer.succeed(HostProcess.Platform, "win32")),
               Layer.provide(NodeServices.layer),
             ),
           ),
         );
-        const source = (yield* importer.listSources).find(
-          (candidate) => candidate.id === "chromium",
-        );
+        const source = (yield* importer.listSources).find((candidate) => candidate.id === "helium");
         assert.isDefined(source);
         const listed = encodeImportSource(source!);
         const input = decodeDesktopImportInput({
@@ -196,13 +210,13 @@ describe("BrowserImport.importCookies", () => {
           { imported: 1, skipped: 0, skippedDomains: [] },
         );
         assert.deepEqual(listed, {
-          id: "chromium",
-          name: "Chromium",
+          id: "helium",
+          name: "Helium",
           profiles: [{ directory, name: "Personal", cookieCount: 1 }],
         });
         assert.deepEqual(written, [
           {
-            url: "https://chromium.example/",
+            url: "https://helium.example/",
             name: "session",
             value: "fixture-session",
             path: "/",
@@ -212,11 +226,7 @@ describe("BrowserImport.importCookies", () => {
           },
         ]);
         assert.isTrue(flushed);
-      }).pipe(
-        Effect.provideService(LinuxBrowserSecretPath, undefined),
-        Effect.provide([NodeServices.layer, NodeCrypto.layerKdf, NodeCrypto.layerCipher]),
-        Effect.scoped,
-      ),
+      }).pipe(Effect.provide([NodeServices.layer]), Effect.scoped),
   );
 
   it.effect("rejects a source profile the browser never reported", () =>
@@ -242,31 +252,6 @@ describe("BrowserImport.importCookies", () => {
       assert.instanceOf(error, BrowserImport.BrowserImportFailedError);
       assert.equal(error.reason, "unknownSourceProfile");
     }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect.skipIf(!symlinksSupported)(
-    "refuses to import while the source browser holds its profile",
-    () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const { importer, root } = yield* withImporter();
-        yield* fileSystem.symlink("host-that-does-not-exist-1234", `${root}/SingletonLock`);
-
-        const error = yield* importer
-          .importCookies({
-            input: {
-              sourceId: "helium",
-              sourceProfileDirectory: "Default",
-              targetProfileId: "default",
-            },
-            scope: "persist:t3code-preview-test",
-            persistent: true,
-          })
-          .pipe(Effect.flip);
-
-        assert.instanceOf(error, BrowserImport.BrowserImportFailedError);
-        assert.equal(error.reason, "browserRunning");
-      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
 

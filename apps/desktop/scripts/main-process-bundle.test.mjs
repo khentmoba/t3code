@@ -9,11 +9,10 @@ import { assert, it } from "vite-plus/test";
 
 import desktopConfig from "../vite.config.ts";
 
-it("keeps lazy Linux imports and worker bundles from executing desktop startup twice", async () => {
+it("keeps lazy imports and worker bundles from executing desktop startup twice", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-desktop-bundle-"));
   try {
     const workerEntries = [
-      "src/backend/DesktopBackendRecoveryWorker.ts",
       "src/electron/WindowsForegroundFocusWorker.ts",
       "src/snapShot/GlobalShiftShortcutWorker.ts",
       "src/snapShot/RegionSnapShotWorker.ts",

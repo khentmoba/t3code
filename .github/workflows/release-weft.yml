@@ -6,8 +6,7 @@ name: Release Weft (Windows)
 # installed copies at someone else's releases.
 #
 # Unsigned: no Azure Trusted Signing credentials, so SmartScreen warns on
-# install. Updates still apply. macOS is not built because electron-updater
-# cannot apply an unsigned macOS update.
+# install. Updates still apply.
 
 on:
   push:

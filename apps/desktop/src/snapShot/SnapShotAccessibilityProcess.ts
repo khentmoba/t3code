@@ -49,7 +49,7 @@ export function startSnapShotAccessibilityProcess(workerPath: string): Accessibi
   let worker: NodeChildProcess.ChildProcess;
   try {
     worker = NodeChildProcess.fork(workerPath, ["read"], {
-      // Electron's default macOS Helper executable lacks the main app's Accessibility grant.
+      // Run the worker with the main executable so it inherits host accessibility access.
       execPath: process.execPath,
       env: {
         ...process.env,

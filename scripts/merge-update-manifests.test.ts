@@ -144,29 +144,23 @@ releaseDate: '2026-03-07T10:36:07.540Z'
 });
 
 it.layer(NodeServices.layer)("merge-update-manifests cli", (it) => {
-  const arm64MacManifest = `version: 0.0.4
+  const arm64WinManifest = `version: 0.0.4
 files:
-  - url: T3-Code-0.0.4-arm64.zip
-    sha512: arm64zip
+  - url: T3-Code-0.0.4-arm64.exe
+    sha512: arm64exe
     size: 125621344
-  - url: T3-Code-0.0.4-arm64.dmg
-    sha512: arm64dmg
-    size: 131754935
-path: T3-Code-0.0.4-arm64.zip
-sha512: arm64zip
+path: T3-Code-0.0.4-arm64.exe
+sha512: arm64exe
 releaseDate: '2026-03-07T10:32:14.587Z'
 `;
 
-  const x64MacManifest = `version: 0.0.4
+  const x64WinManifest = `version: 0.0.4
 files:
-  - url: T3-Code-0.0.4-x64.zip
-    sha512: x64zip
-    size: 132000112
-  - url: T3-Code-0.0.4-x64.dmg
-    sha512: x64dmg
+  - url: T3-Code-0.0.4-x64.exe
+    sha512: x64exe
     size: 138148807
-path: T3-Code-0.0.4-x64.zip
-sha512: x64zip
+path: T3-Code-0.0.4-x64.exe
+sha512: x64exe
 releaseDate: '2026-03-07T10:36:07.540Z'
 `;
 
@@ -177,17 +171,17 @@ releaseDate: '2026-03-07T10:36:07.540Z'
       const baseDir = yield* fs.makeTempDirectoryScoped({
         prefix: "merge-update-manifests-cli-",
       });
-      const primaryPath = path.join(baseDir, "latest-mac.yml");
-      const secondaryPath = path.join(baseDir, "latest-mac-x64.yml");
+      const primaryPath = path.join(baseDir, "latest-win.yml");
+      const secondaryPath = path.join(baseDir, "latest-win-x64.yml");
 
-      yield* fs.writeFileString(primaryPath, arm64MacManifest);
-      yield* fs.writeFileString(secondaryPath, x64MacManifest);
+      yield* fs.writeFileString(primaryPath, arm64WinManifest);
+      yield* fs.writeFileString(secondaryPath, x64WinManifest);
 
-      yield* runCli(["--platform", "mac", primaryPath, secondaryPath]);
+      yield* runCli(["--platform", "win", primaryPath, secondaryPath]);
 
       const merged = yield* fs.readFileString(primaryPath);
-      assert.ok(merged.includes("T3-Code-0.0.4-arm64.zip"));
-      assert.ok(merged.includes("T3-Code-0.0.4-x64.zip"));
+      assert.ok(merged.includes("T3-Code-0.0.4-arm64.exe"));
+      assert.ok(merged.includes("T3-Code-0.0.4-x64.exe"));
       assert.ok(!merged.includes("path:"));
     }),
   );

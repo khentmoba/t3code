@@ -4,8 +4,8 @@ import type { QuitConfirmationMode, QuitShortcutHintEvent } from "@t3tools/contr
 
 export const QUIT_HOLD_DURATION_MS = 1200;
 export const QUIT_DOUBLE_PRESS_MS = 500;
-// Auto-repeat keydowns prove the hold: macOS drops a letter keyUp while Command is down,
-// so a release-based timer would quit anyway. Once held, quitting waits for Q keyUp or a
+// Auto-repeat keydowns prove the hold: a dropped letter keyUp while the modifier is down
+// would make a release-based timer quit anyway. Once held, quitting waits for Q keyUp or a
 // quiet grace period so trailing repeats cannot reach the next app.
 const QUIT_HOLD_RELEASE_GRACE_MS = 600;
 // A slow repeat rate can exceed the fixed grace. Waiting for two observed
@@ -23,7 +23,6 @@ export interface QuitHoldKeyInput {
 }
 
 export interface QuitShortcutOptions {
-  readonly platform: NodeJS.Platform;
   readonly getMode: () => Promise<QuitConfirmationMode>;
   readonly notify: (event: QuitShortcutHintEvent) => void;
   readonly concealWindow: () => void;
@@ -33,7 +32,7 @@ export interface QuitShortcutOptions {
 export function makeQuitShortcutHandler(
   options: QuitShortcutOptions,
 ): (event: { preventDefault: () => void }, input: QuitHoldKeyInput) => void {
-  const modifierKey = options.platform === "darwin" ? "meta" : "control";
+  const modifierKey = "control";
   let watchdog: NodeJS.Timeout | undefined;
   let holding = false;
   let mode: QuitConfirmationMode | undefined;
@@ -106,7 +105,7 @@ export function makeQuitShortcutHandler(
     }
     if (input.type !== "keyDown") return;
 
-    const modifierDown = options.platform === "darwin" ? input.meta : input.control;
+    const modifierDown = input.control;
     if (input.isAutoRepeat && modifierDown && key === "q") {
       const now = Date.now();
       repeatCadenceMs = now - (lastRepeatAt === 0 ? heldSince : lastRepeatAt);
@@ -121,7 +120,7 @@ export function makeQuitShortcutHandler(
     if (!modifierDown || input.alt || input.shift || key !== "q") {
       if (key === modifierKey && !input.alt && !input.shift) return;
 
-      // release() also runs on fresh keydown after a missing macOS keyUp.
+      // release() also runs on fresh keydown after a missing modifier keyUp.
       if (!input.isAutoRepeat) {
         lastPressAt = 0;
         release();

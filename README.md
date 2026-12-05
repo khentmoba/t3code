@@ -41,15 +41,11 @@ It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, M
 
 ### Desktop app
 
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
-
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+Download Weft for Windows from this fork's [Releases](https://github.com/khentmoba/t3code/releases):
+`Weft-<version>-x64.exe` (unsigned, so SmartScreen warns on first install; updates then apply
+automatically from the same releases). The desktop app is Windows-only — there is no macOS or
+Linux desktop build. On macOS or Linux, use the [web app](./docs/user/install.md#command-line)
+against a server instead.
 
 ### Command line
 
@@ -75,7 +71,7 @@ Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-cl
 
 T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
 
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
+[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers the Windows desktop app, nightly builds, and WSL.
 
 ## "Wait, what are you selling me?"
 

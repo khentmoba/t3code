@@ -14,7 +14,7 @@ const packagedEnvironment = DesktopEnvironment.DesktopEnvironment.pipe(
     DesktopEnvironment.layer({
       dirname: "/Applications/Weft.app/Contents/Resources/app.asar/dist-electron",
       homeDirectory: "/Users/alice",
-      platform: "darwin",
+      platform: "win32",
       processArch: "arm64",
       appVersion: "0.0.22",
       appPath: "/Applications/Weft.app/Contents/Resources/app.asar",

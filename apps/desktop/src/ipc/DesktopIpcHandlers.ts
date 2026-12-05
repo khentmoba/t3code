@@ -2,11 +2,6 @@ import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
 
 import { receiveProviderAuthCallback, cancelProviderAuthCallback } from "./methods/providerAuth.ts";
-import {
-  appleSpeechAvailable,
-  appleSpeechPrepare,
-  appleSpeechTranscribe,
-} from "./methods/appleSpeech.ts";
 import * as DesktopIpc from "./DesktopIpc.ts";
 import { installNotificationBadge } from "./methods/notificationBadge.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
@@ -72,8 +67,6 @@ import {
   dismissSnapShotAnimation,
   getSnapShotState,
   setupSnapShot,
-  previewSnapShotConfig,
-  applySnapShotConfig,
   listPendingSnapShots,
   readSnapShot,
   requestSnapShotPermissions,
@@ -126,8 +119,6 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(getConnectionCatalog);
   yield* ipc.handle(getSnapShotState);
   yield* ipc.handle(setupSnapShot);
-  yield* ipc.handle(previewSnapShotConfig);
-  yield* ipc.handle(applySnapShotConfig);
   yield* ipc.handle(requestSnapShotPermissions);
   yield* ipc.handle(checkSnapShotShortcut);
   yield* ipc.handle(setSnapShotShortcutSuppressed);
@@ -170,9 +161,6 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(cancelProviderAuthCallback);
   yield* ipc.handle(openSystemSettings);
   yield* ipc.handle(checkSystemPermission);
-  yield* ipc.handle(appleSpeechAvailable);
-  yield* ipc.handle(appleSpeechPrepare);
-  yield* ipc.handle(appleSpeechTranscribe);
   yield* ipc.handle(pasteAsText);
   yield* ipc.handle(revealWindow);
   yield* ipc.handle(syncHtmlFullscreen);

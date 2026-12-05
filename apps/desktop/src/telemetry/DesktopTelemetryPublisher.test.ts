@@ -52,8 +52,6 @@ function layerElectronApp(
       return metrics;
     }),
     setAsDefaultProtocolClient: () => Effect.succeed(true),
-    setDesktopName: () => Effect.void,
-    setDockIcon: () => Effect.void,
     appendCommandLineSwitch: () => Effect.void,
     removeCommandLineSwitch: () => Effect.void,
     onBeforeQuitForUpdate: () => Effect.void,
@@ -98,7 +96,7 @@ describe("DesktopTelemetryPublisher", () => {
                   version: 1,
                   type: "shellEnvironment",
                   discovered: true,
-                  platform: "darwin",
+                  platform: "win32",
                   environment: { PATH: "/discovered/bin" },
                 }),
               }),

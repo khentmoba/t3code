@@ -60,7 +60,7 @@ import * as PreviewPasskeys from "../preview/Passkeys.ts";
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
   homeDirectory: "/Users/alice",
-  platform: "darwin",
+  platform: "win32",
   processArch: "arm64",
   appVersion: "1.2.3",
   appPath: "/repo",
@@ -180,12 +180,12 @@ const layerDesktopClientSettings = Layer.mock(DesktopClientSettings.DesktopClien
 
 const layerElectronApp = Layer.mock(ElectronApp.ElectronApp)({
   quit: Effect.void,
+  preferredSystemLanguages: Effect.succeed([]),
 });
 
 const layerDesktopAssets = Layer.succeed(DesktopAssets.DesktopAssets, {
   iconPaths: Effect.succeed({
     ico: Option.none<string>(),
-    icns: Option.none<string>(),
     png: Option.none<string>(),
   }),
   resolveResourcePath: () => Effect.succeed(Option.none<string>()),
@@ -364,7 +364,6 @@ function layerTest(input: {
               input.openedExternalUrls?.push(url);
               return true;
             }),
-          openSystemSettings: () => Effect.succeed(true),
           copyText: input.onCopyText ?? (() => Effect.void),
         } satisfies ElectronShell.ElectronShell["Service"]),
         layerElectronTheme,
@@ -478,7 +477,6 @@ const makeSplashScenario = (createOutcomes: readonly (Electron.BrowserWindow | n
           layerElectronMenu,
           Layer.succeed(ElectronShell.ElectronShell, {
             openExternal: () => Effect.succeed(true),
-            openSystemSettings: () => Effect.succeed(true),
             copyText: () => Effect.void,
           } satisfies ElectronShell.ElectronShell["Service"]),
           layerElectronTheme,
@@ -691,7 +689,7 @@ describe("DesktopWindow", () => {
       }),
   );
 
-  it.effect("leaves Cmd+W to the renderer and blocks repeated presses", () =>
+  it.effect("leaves Ctrl+W to the renderer and blocks repeated presses", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
       const createCount = yield* Ref.make(0);
@@ -717,8 +715,8 @@ describe("DesktopWindow", () => {
           type: "keyDown",
           isAutoRepeat: true,
           key: "W",
-          meta: true,
-          control: false,
+          meta: false,
+          control: true,
           alt: false,
           shift: false,
         };
@@ -730,7 +728,7 @@ describe("DesktopWindow", () => {
         assert.isFalse(prevented);
 
         prevented = false;
-        beforeInput(event, { ...input, meta: false });
+        beforeInput(event, { ...input, control: false });
         assert.isFalse(prevented);
 
         assert.deepEqual(
@@ -1444,39 +1442,6 @@ describe("DesktopWindow", () => {
     }),
   );
 
-  it.effect("maps macOS horizontal swipes to available history navigation", () =>
-    Effect.gen(function* () {
-      const fakeWindow = makeFakeBrowserWindow();
-      const createCount = yield* Ref.make(0);
-      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
-      const layer = layerTest({ window: fakeWindow.window, createCount, mainWindow });
-
-      yield* Effect.gen(function* () {
-        const desktopWindow = yield* DesktopWindow.DesktopWindow;
-        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
-        const swipe = fakeWindow.windowListeners.get("swipe");
-        assert.isDefined(swipe);
-        if (!swipe) return;
-        const history = fakeWindow.navigationHistory;
-
-        swipe({}, "left");
-        assert.equal(history.goBack.mock.calls.length, 1);
-        assert.equal(history.goForward.mock.calls.length, 0);
-        swipe({}, "right");
-        assert.equal(history.goForward.mock.calls.length, 1);
-
-        swipe({}, "up");
-        swipe({}, "down");
-        history.canGoBack.mockReturnValue(false);
-        history.canGoForward.mockReturnValue(false);
-        swipe({}, "left");
-        swipe({}, "right");
-        assert.equal(history.goBack.mock.calls.length, 1);
-        assert.equal(history.goForward.mock.calls.length, 1);
-      }).pipe(Effect.provide(layer));
-    }),
-  );
-
   it.effect("persists the current main window bounds before the window closes", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
@@ -1570,7 +1535,7 @@ describe("DesktopWindow", () => {
           assert.isTrue(webPreferences.contextIsolation);
           assert.equal(webPreferences.zoomMode, "isolated");
           assert.equal(
-            webPreferences.preload,
+            webPreferences.preload?.replaceAll("\\", "/"),
             "/repo/apps/desktop/dist-electron/preview-pick-preload.cjs",
           );
         }).pipe(Effect.provide(layer));

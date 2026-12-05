@@ -1,6 +1,6 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { Certificate, Session, WebContents } from "electron";
-import { app, BrowserWindow, session, systemPreferences } from "electron";
+import { app, BrowserWindow, session } from "electron";
 import { msg } from "gt-i18n";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -73,7 +73,7 @@ const GREASE_VERSIONS = ["8", "99", "24"];
  */
 export const lowEntropyClientHints = (
   chromeVersion: string,
-  platform: NodeJS.Platform,
+  _platform: NodeJS.Platform,
 ): Record<string, string> => {
   const major = Number.parseInt(chromeVersion, 10);
   const grease = `"Not${GREASE_CHARS[major % 11]}A${GREASE_CHARS[(major + 1) % 11]}Brand";v="${GREASE_VERSIONS[major % 3]}"`;
@@ -81,7 +81,7 @@ export const lowEntropyClientHints = (
   return {
     "sec-ch-ua": major % 2 === 0 ? `${grease}, ${chromium}` : `${chromium}, ${grease}`,
     "sec-ch-ua-mobile": "?0",
-    "sec-ch-ua-platform": `"${platform === "darwin" ? "macOS" : platform === "win32" ? "Windows" : "Linux"}"`,
+    "sec-ch-ua-platform": `"Windows"`,
   };
 };
 
@@ -193,38 +193,6 @@ const mediaRequestMessage = (devices: ReadonlyArray<MediaDevice>, origin: string
     : devices[0] === "microphone"
       ? m(msg`${{ origin }} wants to use your microphone`)
       : m(msg`${{ origin }} wants to use your camera`);
-
-const mediaBlockedMessage = (devices: ReadonlyArray<MediaDevice>): string =>
-  devices.length === 2
-    ? m(msg("macOS blocked Weft from using your camera and microphone"))
-    : devices[0] === "microphone"
-      ? m(msg("macOS blocked Weft from using your microphone"))
-      : m(msg("macOS blocked Weft from using your camera"));
-
-/**
- * macOS gates capture devices per app and lists an app under Privacy & Security
- * only after it asks, so ask the OS once the user allowed the page.
- */
-/** Returns the devices macOS blocks, so the recovery message names only those; empty means allowed. */
-const ensureSystemMediaAccess = async (
-  platform: NodeJS.Platform,
-  devices: ReadonlyArray<MediaDevice>,
-): Promise<ReadonlyArray<MediaDevice>> => {
-  if (platform !== "darwin") return [];
-  const statuses = devices.map((device) => systemPreferences.getMediaAccessStatus(device));
-  const refused = devices.filter(
-    (_device, index) => statuses[index] !== "granted" && statuses[index] !== "not-determined",
-  );
-  if (refused.length > 0) return refused;
-  const results = await Promise.all(
-    devices.map((device, index) =>
-      statuses[index] === "granted"
-        ? true
-        : systemPreferences.askForMediaAccess(device).catch(() => false),
-    ),
-  );
-  return devices.filter((_device, index) => !results[index]);
-};
 
 /** The camera and microphone answers given in one preview Session. */
 interface MediaConsent {
@@ -362,7 +330,6 @@ export const make = Effect.gen(function* BrowserSessionMake() {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   // One prompt at a time, so a page cannot stack dialogs by looping a deep link.
   let permissionPromptOpen = false;
-  let mediaRecoveryOpen = false;
   /** Settles with `undefined` when the user gave no answer: another prompt was open or the dialog failed. */
   const promptPermission = (
     requester: WebContents | null,
@@ -721,15 +688,12 @@ ${{ url: truncateForPrompt(url) }}`),
           }
           const browserSession = session.fromPartition(partition);
           // Each session has its own dictionaries; the app window's follow the OS the same way.
-          if (platform !== "darwin") {
-            const spellCheckerLanguages = resolveSpellCheckerLanguages(
-              browserSession.getSpellCheckerLanguages(),
-              preferredSystemLanguages,
-              browserSession.availableSpellCheckerLanguages,
-            );
-            if (spellCheckerLanguages)
-              browserSession.setSpellCheckerLanguages(spellCheckerLanguages);
-          }
+          const spellCheckerLanguages = resolveSpellCheckerLanguages(
+            browserSession.getSpellCheckerLanguages(),
+            preferredSystemLanguages,
+            browserSession.availableSpellCheckerLanguages,
+          );
+          if (spellCheckerLanguages) browserSession.setSpellCheckerLanguages(spellCheckerLanguages);
           // Location and clipboard decisions are remembered separately for each origin.
           const permissionDecisions = {
             "clipboard-read": new Map<string, boolean>(),
@@ -792,7 +756,7 @@ ${{ url: truncateForPrompt(url) }}`),
               callback(false);
               return;
             }
-            // A reset while a prompt or the macOS check is pending must not grant or remember.
+            // A reset while a prompt is pending must not grant or remember.
             const resets = mediaConsent.resets;
             const isStale = () =>
               mediaConsent.resets !== resets || requester?.isDestroyed() === true;
@@ -801,44 +765,7 @@ ${{ url: truncateForPrompt(url) }}`),
                 callback(false);
                 return;
               }
-              void ensureSystemMediaAccess(platform, devices).then(
-                (blocked) => {
-                  const systemGranted = blocked.length === 0;
-                  if (isStale()) {
-                    callback(false);
-                    return;
-                  }
-                  if (!systemGranted && !mediaRecoveryOpen) {
-                    mediaRecoveryOpen = true;
-                    runFork(
-                      electronDialog
-                        .showMessageBox(
-                          {
-                            type: "info",
-                            buttons: [m(msg("OK"))],
-                            message: mediaBlockedMessage(blocked),
-                            detail: m(
-                              msg(
-                                "Allow Weft in System Settings › Privacy & Security, then restart Weft.",
-                              ),
-                            ),
-                          },
-                          previewHostWindow(requester),
-                        )
-                        .pipe(
-                          Effect.ignore,
-                          Effect.ensuring(
-                            Effect.sync(() => {
-                              mediaRecoveryOpen = false;
-                            }),
-                          ),
-                        ),
-                    );
-                  }
-                  callback(systemGranted);
-                },
-                () => callback(false),
-              );
+              callback(true);
             };
             const remembered = devices.map((device) =>
               mediaDecisions.get(mediaKey(origin, device)),
@@ -918,9 +845,7 @@ ${{ url: truncateForPrompt(url) }}`),
                 return (
                   origin !== null &&
                   device !== null &&
-                  mediaDecisions.get(mediaKey(origin, device)) === true &&
-                  (platform !== "darwin" ||
-                    systemPreferences.getMediaAccessStatus(device) === "granted")
+                  mediaDecisions.get(mediaKey(origin, device)) === true
                 );
               }
               return ALLOWED_PREVIEW_PERMISSIONS.has(permission);

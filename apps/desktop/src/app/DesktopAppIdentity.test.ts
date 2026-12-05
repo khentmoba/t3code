@@ -18,7 +18,7 @@ import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 const defaultEnvironmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
   homeDirectory: "/Users/alice",
-  platform: "darwin",
+  platform: "win32",
   processArch: "arm64",
   appVersion: "1.2.3",
   appPath: "/Applications/T3 Code.app/Contents/Resources/app.asar",
@@ -60,11 +60,6 @@ const layerElectronApp = (calls: ElectronAppCalls) =>
     setAppUserModelId: () => Effect.void,
     getAppMetrics: Effect.succeed([]),
     setAsDefaultProtocolClient: () => Effect.succeed(true),
-    setDesktopName: () => Effect.void,
-    setDockIcon: (iconPath) =>
-      Effect.sync(() => {
-        calls.setDockIcon.push(iconPath);
-      }),
     appendCommandLineSwitch: () => Effect.void,
     onBeforeQuitForUpdate: () => Effect.void,
     removeCommandLineSwitch: () => Effect.void,
@@ -75,7 +70,6 @@ const layerAssets = (png: Option.Option<string>) =>
   Layer.succeed(DesktopAssets.DesktopAssets, {
     iconPaths: Effect.succeed({
       ico: Option.none(),
-      icns: Option.none(),
       png,
     }),
     resolveResourcePath: () => Effect.succeedNone,
@@ -137,6 +131,8 @@ const withIdentity = <A, E, R>(
                   ),
             readFileString: () =>
               Effect.succeed(input.packageJson ?? '{"t3codeCommitHash":"abcdef1234567890"}'),
+            makeDirectory: () => Effect.void,
+            writeFileString: () => Effect.void,
           }),
         ),
         Layer.provideMerge(layerAssets(input.pngIconPath ?? Option.none())),
@@ -154,7 +150,7 @@ describe("DesktopAppIdentity", () => {
         const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
         const userDataPath = yield* identity.resolveUserDataPath;
 
-        assert.equal(userDataPath, "/Users/alice/Library/Application Support/t3code-v2");
+        assert.equal(userDataPath, "/Users/alice/AppData/Roaming/t3code-v2");
       }),
       { legacyPathExists: true },
     ),
@@ -166,7 +162,7 @@ describe("DesktopAppIdentity", () => {
         const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
         assert.equal(
           yield* identity.resolveUserDataPath,
-          "/Users/alice/Library/Application Support/T3 Code (Dev)",
+          "/Users/alice/AppData/Roaming/T3 Code (Dev)",
         );
       }),
       {

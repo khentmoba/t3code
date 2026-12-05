@@ -59,25 +59,28 @@ it.effect("validates IPC and clears on native focus, quit, and disposal", () =>
         ]) {
           yield* Effect.promise(() => expect(handler(event, invalid)).rejects.toBeDefined());
         }
-        expect(native.setBadgeCount).not.toHaveBeenCalled();
+        expect(native.setOverlayIcon).not.toHaveBeenCalled();
         yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
-        expect(native.setBadgeCount).toHaveBeenLastCalledWith(2);
+        expect(native.setOverlayIcon).toHaveBeenLastCalledWith(
+          native.image,
+          "2 threads with new notifications",
+        );
         native.listeners.get("browser-window-focus")!();
-        expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
+        expect(native.setOverlayIcon).toHaveBeenLastCalledWith(null, "");
         expect(native.webContents.send).toHaveBeenCalledWith("desktop:set-notification-badge");
         native.getFocusedWindow.mockReturnValue({});
         yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
-        expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
+        expect(native.setOverlayIcon).toHaveBeenLastCalledWith(null, "");
         expect(native.webContents.send).toHaveBeenCalledTimes(2);
         yield* Effect.promise(() => Promise.resolve(handler(event, { count: 0, image: null })));
         expect(native.webContents.send).toHaveBeenCalledTimes(2);
         native.getFocusedWindow.mockReturnValue(null);
         yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
         native.listeners.get("before-quit")!();
-        expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
+        expect(native.setOverlayIcon).toHaveBeenLastCalledWith(null, "");
       }),
     ).pipe(
-      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Platform, "win32"),
       Effect.provide([
         ElectronApp.layer,
         DesktopIpc.layerTest({
@@ -92,7 +95,7 @@ it.effect("validates IPC and clears on native focus, quit, and disposal", () =>
         }),
       ]),
     );
-    expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
+    expect(native.setOverlayIcon).toHaveBeenLastCalledWith(null, "");
     expect(native.listeners.size).toBe(0);
     expect(handlers.size).toBe(0);
   }),
