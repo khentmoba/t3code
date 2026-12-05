@@ -42,6 +42,12 @@ fork now points at `assets/weft`.
 - Do not use `t3.codes`, `app.t3.codes`, or the `t3` npm name.
 - `DesktopUserData` still looks for `T3 Code (Dev)` / `T3 Code (Alpha)`: those are directories
   old installs left behind, not branding. Do not rename them.
+- Weft shares T3 Code's live data home (`~/.t3/userdata`) by default, in dev as well as packaged
+  builds. Do not reintroduce a separate Weft home; see [Local data home](#local-data-home).
+- CI test jobs (`test`, `test_web`, `test_server` shards in `.github/workflows/ci.yml`) were
+  removed in this fork to save Actions minutes. Lint, build, Rust, and the `Check` aggregate
+  still run on PRs; tests run locally (`vp test run <files>`, `vp run check:changed`). The
+  manual Windows Tests workflow and the release workflow's own gates are untouched.
 - Still T3-branded, deliberately: server CLI output, the mobile app, the marketing site, and code
   comments. The shipped desktop UI is Weft throughout.
 - T3 Connect is enabled by pointing the build at T3's production relay and Clerk tenant (the
