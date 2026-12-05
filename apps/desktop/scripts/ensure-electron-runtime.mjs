@@ -89,6 +89,7 @@ function downloadElectronRuntime(electronDir, version) {
     ]);
     if (hostPlatform === "win32") {
       // Stock Windows has tar.exe (bsdtar) but no working python3.
+      NodeFS.mkdirSync(distDir, { recursive: true });
       runChecked("tar", ["-xf", zipPath, "-C", distDir]);
     } else {
       runChecked("python3", [

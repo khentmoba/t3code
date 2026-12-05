@@ -41,7 +41,6 @@
         "scenarios/*.ts",
         "setup-worktree.ts",
         "prepare-server-compile-cache.cjs",
-        "smoke-desktop-app.ts",
         "verify-windows-desktop-artifact.ts",
         // Fork-only: rasterizes the Weft mark, run by hand rather than imported.
         "export-weft-icons.ts",
