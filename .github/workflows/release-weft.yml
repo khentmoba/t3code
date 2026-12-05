@@ -12,11 +12,11 @@ name: Release Weft (Windows)
 on:
   push:
     tags:
-      - "v*.*.*"
+      - "weft-v*.*.*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to build and publish (for example v1.0.0)"
+        description: "Existing tag to build and publish (for example weft-v0.1.0)"
         required: true
         type: string
 
@@ -30,7 +30,9 @@ permissions:
 env:
   # Where the packaged app looks for updates (electron-builder writes this into
   # app-update.yml) and where this job publishes them.
-  T3CODE_DESKTOP_UPDATE_REPOSITORY: khentmoba/t3code
+  # Generic feed: electron-updater fetches latest.yml from the newest release, so the
+  # tag name never has to parse as a version. `releases/latest` excludes prereleases.
+  T3CODE_DESKTOP_UPDATE_URL: https://github.com/khentmoba/t3code/releases/latest/download
   # T3 Connect. These are the public identifiers upstream documents in .env.example
   # for source builds against the production deployment, not secrets: the client
   # bundle carries them in every official build. All three must be present or
@@ -52,16 +54,18 @@ jobs:
         env:
           RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
         run: |
+          # `weft-v` keeps this fork out of upstream's tag namespace, which the fork
+          # inherits: `v0.1.0` is already upstream's tag and cannot be reused.
           tag="${RELEASE_REF#refs/tags/}"
-          if [[ "$tag" != v* ]]; then
-            echo "::error::Expected a tag like v1.0.0, got '$tag'."
+          if [[ "$tag" != weft-v* ]]; then
+            echo "::error::Expected a tag like weft-v0.1.0, got '$tag'."
             exit 1
           fi
-          version="${tag#v}"
-          # This pipeline publishes stable releases only. A prerelease version
-          # would be filed as a normal release and offered to stable installs.
-          if [[ "$version" == *-* ]]; then
-            echo "::error::$tag is a prerelease version; this workflow publishes stable releases only."
+          version="${tag#weft-v}"
+          # Stable releases only: a prerelease would be filed as a normal release
+          # and offered to stable installs.
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$tag is not a stable version; this workflow publishes stable releases only."
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"

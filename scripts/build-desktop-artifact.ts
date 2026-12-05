@@ -2731,9 +2731,17 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
   updateChannel: "latest" | "nightly",
 ) {
   const env = yield* Config.all({
+    updateUrl: Config.String("T3CODE_DESKTOP_UPDATE_URL").pipe(Config.option),
     updateRepository: Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(Config.option),
     githubRepository: Config.String("GITHUB_REPOSITORY").pipe(Config.option),
   });
+  // A fork shares this repository's tag namespace with upstream, so its release tags cannot be
+  // plain `vX.Y.Z` without colliding. A generic feed resolves `latest.yml` from the newest release
+  // instead of parsing a version out of a tag, which lets the fork tag `weft-vX.Y.Z`.
+  const updateUrl = Option.getOrUndefined(env.updateUrl)?.trim();
+  if (updateUrl) {
+    return { provider: "generic", url: updateUrl.replace(/\/+$/u, "") };
+  }
   const rawRepo = (
     Option.getOrUndefined(env.updateRepository)?.trim() ||
     Option.getOrUndefined(env.githubRepository)?.trim() ||
