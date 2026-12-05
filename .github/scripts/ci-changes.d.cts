@@ -1,7 +1,6 @@
 interface WorkspacePackage {
   readonly name: string;
   readonly dir: string;
-  readonly hasTest: boolean;
   readonly deps: ReadonlyArray<string>;
 }
 
@@ -17,10 +16,6 @@ export function decide(
     typecheck: boolean;
     build: boolean;
     desktop_launch: boolean;
-    test: boolean;
-    test_packages: string;
-    test_web: boolean;
-    test_server: boolean;
     rust: boolean;
     release_smoke: boolean;
     mobile_native: boolean;

@@ -38,10 +38,10 @@ describe("check:changed", () => {
     assert.strictEqual(defaultConcurrency(1, 64 * GiB), 1);
   });
 
-  it("runs the server tests for the one guide they read and leaves other docs inert", () => {
+  it("maps the one guide the server tests read to the server package and leaves other docs inert", () => {
     const packages = readWorkspace();
     assert.isTrue(
-      decide(["docs/user/t3-connect-troubleshooting.md"], packages, false).outputs.test_server,
+      decide(["docs/user/t3-connect-troubleshooting.md"], packages, false).affected.includes("t3"),
     );
     assert.deepStrictEqual(docReaderTests(["docs/user/t3-connect-troubleshooting.md"]), [
       "apps/server/src/cloud/ConnectReachability.test.ts",
@@ -249,8 +249,12 @@ describe("check:changed", () => {
     "packages/shared/src/testing/providerEnv.ts",
     "packages/shared/src/testing/gitEnv.ts",
     "packages/shared/src/testing/gitRepositoryEnv.ts",
-  ])("tests every package when the shared test setup file %s changes", (file) => {
-    assert.strictEqual(decide([file], readWorkspace(), false).outputs.test_packages, "");
+  ])("affects every package when the shared test setup file %s changes", (file) => {
+    const packages = readWorkspace();
+    assert.deepStrictEqual(
+      decide([file], packages, false).affected,
+      packages.map((pkg) => pkg.name).sort(),
+    );
   });
 });
 
