@@ -278,10 +278,10 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
   if (hasExplicitBaseDir) {
     bases.push(yield* resolveBaseDir(explicitBaseDir));
   } else {
-    // Same precedence as dev-runner: inside a linked worktree only its own
-    // `.t3` counts. Minting opens the target database with this checkout's
-    // migrations, so falling back to the shared home could migrate the live
-    // install with unreleased schema.
+    // Fork note: dev-runner no longer defaults a worktree to its own `.t3`, so
+    // a Weft dev server started here lives in the shared home; pair with it via
+    // an explicit `--base-dir`. The worktree-only probe stays: minting opens the
+    // target database with this checkout's migrations.
     const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
     if (worktreeHome !== undefined) {
       bases.push(worktreeHome);

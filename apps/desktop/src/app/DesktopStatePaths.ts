@@ -26,7 +26,10 @@ export function resolveDesktopStateDir(input: {
   readonly joinPath: JoinPath;
   readonly t3Home: Option.Option<string>;
 }): string {
-  const useDevSubdir =
-    input.isDevelopment && Option.isNone(normalizeConfiguredBaseDir(input.t3Home));
-  return input.joinPath(input.baseDir, useDevSubdir ? "dev" : "userdata");
+  // Weft fork: dev uses the live userdata directory shared with T3 Code
+  // instead of an isolated dev subdirectory. Only one server may own the
+  // home at a time; the home-owner lock enforces that.
+  void input.isDevelopment;
+  void input.t3Home;
+  return input.joinPath(input.baseDir, "userdata");
 }
