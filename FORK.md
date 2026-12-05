@@ -1,6 +1,6 @@
-# KhentCode fork ledger
+# Weft fork ledger
 
-Local checkout: `C:/APPLICATIONS/KhentCode`
+Local checkout: `C:/APPLICATIONS/Weft` (renamed from `KhentCode` on 2026-12-05)
 Fork: https://github.com/khentmoba/t3code (public)
 Upstream: https://github.com/pingdotgg/t3code (public, MIT)
 
@@ -9,7 +9,7 @@ Upstream: https://github.com/pingdotgg/t3code (public, MIT)
 | Branch                    | Meaning                                                                                         |
 | ------------------------- | ----------------------------------------------------------------------------------------------- |
 | `main`                    | Mirror of `upstream/main`. Fast-forward only. Never commit here.                                |
-| `tuned`                   | Every KhentCode change. Always rebased onto a pinned upstream ref.                              |
+| `tuned`                   | Every Weft change. Always rebased onto a pinned upstream ref.                                   |
 | `t3/release-updater-logo` | Windows-only desktop, release tags, updater feed, and Weft logo work, on top of `34b399babc38`. |
 
 ## Update loop
@@ -88,22 +88,32 @@ git push origin weft-v0.1.0
 
 ## Local data home
 
-`C:/APPLICATIONS/KhentCodeHome` is a snapshot of the live T3 Code data, so the fork never shares `~/.t3/userdata` (only one server may own that directory).
+Weft uses the live T3 Code home on the machine — packaged builds always did (`~/.t3/userdata`),
+and dev does too: `vp run dev` passes `T3CODE_HOME=~/.t3` explicitly (see `scripts/dev-runner.ts`)
+and the desktop dev state dir is `userdata`, not `dev` (see `DesktopStatePaths`). There is no
+separate Weft data folder and no snapshot to refresh; Weft and T3 Code see the same threads,
+projects, settings, and secrets.
 
-- `statev2.sqlite` — 7.48 GB, produced by `VACUUM INTO` from the live 10.90 GB file (3.42 GB reclaimed, `quick_check` ok).
-- `attachments/` — 134 MB copied.
-- `secrets/` — 681 KB copied.
-- Verified: the dev server migrated the schema and booted against it with all 2,565 threads, 309,958 turn items, and 28,162 messages intact.
-- The snapshot is point-in-time. Re-run `VACUUM INTO` from the live DB right before the final cutover.
-
-Boot against it:
+- Only one server may own the home at a time (the home-owner lock enforces this). Quit T3 Code
+  Nightly before starting Weft dev, and vice versa: the two apps take turns on the same data,
+  they do not run side by side against it.
+- Database migrations move forward only. If a Weft build rebased on a newer upstream migrates
+  the database, an older T3 Code build may no longer open it cleanly. Take a copy of
+  `~/.t3/userdata/statev2.sqlite` before big-version jumps.
+- Pass `--home-dir <path>` to `vp run dev` only for an isolated home (throwaway DB, or a
+  side-by-side snapshot). First-start seeding from the live DB applies only when the selected
+  home is a worktree's `.t3`; other isolated homes start with an empty database.
 
 ```bash
-vp run dev --home-dir C:/APPLICATIONS/KhentCodeHome          # server + web
-vp run dev:server --home-dir C:/APPLICATIONS/KhentCodeHome   # server only
+vp run dev          # server + web, live ~/.t3 home (quit T3 Code Nightly first)
+vp run dev:server   # server only, live ~/.t3 home
 ```
 
-The dev runner picks its own ports (observed: server 13773, web 5733) and prints them. Never point a dev server at `~/.t3/userdata`.
+The dev runner picks its own ports (observed: server 13773, web 5733) and prints them.
+
+`C:/APPLICATIONS/WeftHome` is the old point-in-time snapshot (`statev2.sqlite` via `VACUUM INTO`,
+plus copied `attachments/` and `secrets/`; renamed from `KhentCodeHome` on 2026-12-05). Weft no
+longer reads it. Delete it whenever you want the space back.
 
 Known: `native/resource-monitor` needs rustc >= 1.95. `1.95.0` is now installed as a non-default
 toolchain (`rustup toolchain install 1.95.0`); build with `RUSTUP_TOOLCHAIN=1.95.0` rather than
