@@ -4,8 +4,9 @@
 // packages and their dependents, the test files beside the changed files, and
 // the cross-file checks those miss (agent context budget, React Compiler
 // coverage of the changed client files).
-// A dependency change also gets the unused-patch install check below. CI still
-// runs the full test suites and the jobs listed in the summary.
+// A dependency change also gets the unused-patch install check below. No test
+// suites run in GitHub Actions in this fork; CI still runs the jobs listed in
+// the summary, and full suites are a local `vp test run`.
 //
 //   vp run check:changed                  compare against the closest merge base with any remote main
 //   vp run check:changed <ref>            compare against the merge base with <ref>
@@ -213,7 +214,7 @@ export const comparisonBase = Effect.fn("checkChanged.comparisonBase")(function*
 // CI's lint and knip also read Astro components' frontmatter.
 const CODE = /\.(?:[cm]?[jt]sx?|astro)$/;
 const TEST = /\.test\.[cm]?[jt]sx?$/;
-// CI runs the .github/scripts tests with `node --test`; vitest passes a failing node:test file.
+// Local runs use `node --test` for the .github/scripts node:test files; vitest passes a failing node:test file.
 const NODE_TEST = /^\.github[/\\]scripts[/\\]/;
 export const splitTests = (tests: Iterable<string>) => {
   const all = [...new Set([...tests].map((file) => file.replaceAll("\\", "/")))];
@@ -343,8 +344,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
 
   // Changed test files, and the test files beside a changed source file
   // (foo.ts -> foo.test.ts, foo.browser.test.tsx). Vitest's import-graph
-  // `related` reaches most of a package: one leaf server file pulled in 252 of
-  // 406 server test files and took 7 minutes. CI runs the rest.
+  // `related` reaches most of a package (252 of 406 server files, 7 minutes
+  // for one leaf): the rest of a suite is a local full-suite run only.
   const tests = new Set(code.filter((file) => TEST.test(file)));
   for (const file of code) {
     const dir = path.dirname(file);
@@ -573,7 +574,6 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     );
   }
   const ciOnly = Object.entries({
-    "full test suites": outputs.test || outputs.test_web || outputs.test_server,
     build: outputs.build,
     rust: outputs.rust,
     "mobile native lint": outputs.mobile_native,

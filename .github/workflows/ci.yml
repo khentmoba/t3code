@@ -14,8 +14,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Fork note: the upstream CI test jobs (test, test_web, test_server shards)
-  # were removed to save Actions minutes; run tests locally with `vp test run`
+  # Fork note: no test suite runs in GitHub Actions in this fork (the upstream
+  # test, test_web, and test_server jobs and the Rust `cargo test` step were
+  # removed to save Actions minutes); run tests locally with `vp test run`
   # or `vp run check:changed`. This job still gates the remaining jobs.
   # .github/scripts/ci-changes.cjs maps changed files to workspace packages and
   # their dependents. Pushes to main still run every Linux job. Detection fails
@@ -27,10 +28,6 @@ jobs:
     outputs:
       typecheck: ${{ steps.detect.outputs.typecheck }}
       build: ${{ steps.detect.outputs.build }}
-      test: ${{ steps.detect.outputs.test }}
-      test_packages: ${{ steps.detect.outputs.test_packages }}
-      test_web: ${{ steps.detect.outputs.test_web }}
-      test_server: ${{ steps.detect.outputs.test_server }}
       rust: ${{ steps.detect.outputs.rust }}
       release_smoke: ${{ steps.detect.outputs.release_smoke }}
       mobile_native: ${{ steps.detect.outputs.mobile_native }}
@@ -185,27 +182,26 @@ jobs:
 
       # Browser tests run source modules; this boots the production chunk graph. The
       # desktop build above already produced apps/web/dist, and the client waits about
-      # 15s for a session that never comes, so this runs here instead of in Test Web,
-      # which gates the whole run. Chromium comes from the cache Test Web shares.
+      # 15s for a session that never comes, so this runs here in the build job.
       - name: Resolve Playwright version
         id: playwright_version
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.test_web != 'false' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: echo "version=$(node -p "require('./apps/web/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Cache Chromium
         id: chromium_cache
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.test_web != 'false' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}
 
       - name: Install Chromium for the built web client boot check
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.test_web != 'false' && steps.chromium_cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium_cache.outputs.cache-hit != 'true' }}
         run: node apps/web/node_modules/playwright/cli.js install --only-shell chromium
 
       - name: Install missing Chromium system dependencies
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.test_web != 'false' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
           test -n "$browser"
@@ -214,7 +210,7 @@ jobs:
           fi
 
       - name: Boot the built web client
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.test_web != 'false' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 3
         run: node apps/web/scripts/verify-built-boot.ts
 
@@ -226,14 +222,8 @@ jobs:
           cat "$RUNNER_TEMP/typecheck.log"
           exit "$(cat "$RUNNER_TEMP/typecheck-status")"
 
-  # Everything except `t3` (apps/server) and the web app, which has its own job
-  # below. `--parallel` drops the package dependency ordering that `vp run`
-  # applies by default: these `test` tasks declare no `dependsOn` and resolve
-  # workspace deps from source, so ordering only bought us idle runners between
-  # dependency layers. The concurrency limit stays at the default 4 so peak load
-  # per runner is unchanged.
-  # Split out of Check and Test: both paid ~7-9s to install a Rust toolchain
-  # for checks that take under 3s, on the critical path of every PR.
+  # Formatting checks for the native crates. No test suite runs in Actions in
+  # this fork; `cargo test` runs locally.
   rust:
     name: Rust
     needs: changes
@@ -260,12 +250,6 @@ jobs:
         run: |
           for crate in resource-monitor; do
             cargo fmt --manifest-path "native/$crate/Cargo.toml" -- --check
-          done
-
-      - name: Test Rust crates
-        run: |
-          for crate in resource-monitor; do
-            cargo test --locked --manifest-path "native/$crate/Cargo.toml"
           done
 
   mobile_native_static_analysis:
