@@ -557,6 +557,40 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("points the updater feed at the pinned fork repository, not GITHUB_REPOSITORY", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "1.0.0",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+
+      assert.deepStrictEqual(config.publish, [
+        {
+          provider: "github",
+          owner: "khentmoba",
+          repo: "t3code",
+          releaseType: "release",
+        },
+      ]);
+    }).pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              GITHUB_REPOSITORY: "pingdotgg/t3code",
+              T3CODE_DESKTOP_UPDATE_REPOSITORY: "khentmoba/t3code",
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("unpacks web fonts and device models for macOS differential updates", () =>
     Effect.gen(function* () {
       for (const [platform, target] of [
@@ -600,7 +634,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
       );
 
-      assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
+      assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.khentmoba.Weft");
     }),
   );
 
@@ -1449,6 +1483,50 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("does not count the server compile cache against the file-count budget", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const fixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
+
+        const countFiles = (
+          directory: string,
+        ): Effect.Effect<number, PlatformError.PlatformError> =>
+          Effect.gen(function* () {
+            const entries = yield* fs.readDirectory(directory);
+            let total = 0;
+            for (const entry of entries) {
+              const entryPath = path.join(directory, entry);
+              const stat = yield* fs.stat(entryPath);
+              total += stat.type === "Directory" ? yield* countFiles(entryPath) : 1;
+            }
+            return total;
+          });
+
+        const baseCount = yield* countFiles(fixture.packagedAppDir);
+        const cacheDirectory = path.join(fixture.packagedAppDir, "resources/server-compile-cache");
+        yield* fs.makeDirectory(cacheDirectory, { recursive: true });
+        for (let index = 0; index < 20; index += 1) {
+          yield* fs.writeFileString(path.join(cacheDirectory, `entry-${index}`), "cache");
+        }
+
+        // One short of the payload without the cache, so the counted number is the assertion.
+        const error = yield* validateWindowsPackagedPayload({
+          stageDistDir: fixture.stageDistDir,
+          appExecutableName: fixture.appExecutableName,
+          targetArch: "x64",
+          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+          fileLimit: baseCount - 1,
+        }).pipe(Effect.flip);
+
+        assert.instanceOf(error, WindowsPackagedPayloadValidationError);
+        assert.equal(error.reason, "file-limit-exceeded");
+        assert.equal(error.fileCount, baseCount);
+      }),
+    ),
+  );
+
   it.effect("rejects a sidecar whose extracted server bundle cannot resolve", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -1626,7 +1704,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
 
     assert.deepStrictEqual(configuration, {
-      appId: "com.t3tools.t3code",
+      appId: "com.khentmoba.weft",
       teamId: "ABC1234567",
       rpDomains: ["example.clerk.accounts.dev"],
       provisioningProfilePath: "/tmp/t3code.provisionprofile",
@@ -1649,7 +1727,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "clerk.example.com",
       "example.clerk.accounts.dev",
     ]);
-    assert.include(entitlements, "<string>ABC1234567.com.t3tools.t3code</string>");
+    assert.include(entitlements, "<string>ABC1234567.com.khentmoba.weft</string>");
     assert.include(entitlements, "<string>webcredentials:clerk.example.com</string>");
     assert.include(entitlements, "<string>webcredentials:example.clerk.accounts.dev</string>");
     assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
