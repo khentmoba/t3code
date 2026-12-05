@@ -8,7 +8,14 @@ import * as NodeChildProcess from "node:child_process";
 const require = NodeModule.createRequire(import.meta.url);
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone repair script has no Effect runtime.
 const hostArch = NodeOS.arch();
-const platformPath = "electron.exe";
+// oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone repair script has no Effect runtime.
+const hostPlatform = process.platform;
+const platformPath =
+  hostPlatform === "win32"
+    ? "electron.exe"
+    : hostPlatform === "darwin"
+      ? "Electron.app/Contents/MacOS/Electron"
+      : "electron";
 
 function repairPathFile(electronDir) {
   const pathFile = NodePath.join(electronDir, "path.txt");
@@ -63,7 +70,8 @@ function installFromElectronCache(electronDir) {
 
 function downloadElectronRuntime(electronDir, version) {
   const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-electron-"));
-  const zipPath = NodePath.join(tempDir, `electron-v${version}-win32-${hostArch}.zip`);
+  const zipPath = NodePath.join(tempDir, `electron-v${version}-${hostPlatform}-${hostArch}.zip`);
+  const distDir = NodePath.join(electronDir, "dist");
 
   try {
     runChecked("curl", [
@@ -75,16 +83,24 @@ function downloadElectronRuntime(electronDir, version) {
       "30",
       "--max-time",
       "300",
-      `https://github.com/electron/electron/releases/download/v${version}/electron-v${version}-win32-${hostArch}.zip`,
+      `https://github.com/electron/electron/releases/download/v${version}/electron-v${version}-${hostPlatform}-${hostArch}.zip`,
       "-o",
       zipPath,
     ]);
-    runChecked("python3", [
-      "-c",
-      "import os, sys, zipfile; os.makedirs(sys.argv[2], exist_ok=True); zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])",
-      zipPath,
-      NodePath.join(electronDir, "dist"),
-    ]);
+    if (hostPlatform === "win32") {
+      // Stock Windows has tar.exe (bsdtar) but no working python3.
+      runChecked("tar", ["-xf", zipPath, "-C", distDir]);
+    } else {
+      runChecked("python3", [
+        "-c",
+        "import os, sys, zipfile; os.makedirs(sys.argv[2], exist_ok=True); zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])",
+        zipPath,
+        distDir,
+      ]);
+      if (hostPlatform === "linux") {
+        NodeFS.chmodSync(NodePath.join(distDir, platformPath), 0o755);
+      }
+    }
   } finally {
     NodeFS.rmSync(tempDir, { recursive: true, force: true });
   }
