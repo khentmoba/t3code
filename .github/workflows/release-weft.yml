@@ -31,6 +31,15 @@ env:
   # Where the packaged app looks for updates (electron-builder writes this into
   # app-update.yml) and where this job publishes them.
   T3CODE_DESKTOP_UPDATE_REPOSITORY: khentmoba/t3code
+  # T3 Connect. These are the public identifiers upstream documents in .env.example
+  # for source builds against the production deployment, not secrets: the client
+  # bundle carries them in every official build. All three must be present or
+  # hasCloudPublicConfig is false and the Sharing & access settings disappear.
+  # Point these at your own relay (infra/relay) to stop using T3's.
+  T3CODE_RELAY_URL: https://relay.t3.codes
+  T3CODE_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsudDMuY29kZXMk
+  T3CODE_CLERK_JWT_TEMPLATE: t3-relay
+  T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: hzxSgY2cH10sDU2r
 
 jobs:
   windows:
