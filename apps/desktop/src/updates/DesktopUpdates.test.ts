@@ -41,9 +41,7 @@ const { parseXml } = requireFromUpdater("builder-util-runtime") as {
 const semver = requireFromUpdater("semver") as { parse: (version: string) => RunningVersion };
 
 const releaseTitle = (version: string) =>
-  version.includes("-nightly.")
-    ? `T3 Code Nightly ${version} (0123456789ab)`
-    : `T3 Code v${version}`;
+  version.includes("-nightly.") ? `Weft Nightly ${version} (0123456789ab)` : `Weft v${version}`;
 
 const releaseFeed = (...versions: ReadonlyArray<string>) =>
   parseXml(
@@ -91,31 +89,6 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
-  it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
-    Effect.gen(function* () {
-      const linuxState = (packageType: string | undefined) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            const desktopState = yield* DesktopState.DesktopState;
-            yield* updates.configure;
-            return {
-              state: yield* updates.getState,
-              canInstallUpdates: yield* Ref.get(desktopState.canInstallUpdates),
-            };
-          }),
-        ).pipe(Effect.provide(makeHarness({ platform: "linux", packageType }).layer));
-
-      const deb = yield* linuxState("deb\n");
-      assert.equal(deb.state.status, "idle");
-      assert.isTrue(deb.canInstallUpdates);
-
-      const unmarked = yield* linuxState(undefined);
-      assert.equal(unmarked.state.status, "disabled");
-      assert.isFalse(unmarked.canInstallUpdates);
-    }),
-  );
-
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
     const harness = makeHarness({ env: { T3CODE_DISABLE_AUTO_UPDATE: "true" } });
     const reason = "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
@@ -1489,7 +1462,7 @@ describe("describeUpdateErrorCause", () => {
 });
 
 describe("DesktopUpdates under a managed policy", () => {
-  const message = "Example Corp manages T3 Code updates.";
+  const message = "Example Corp manages Weft updates.";
   const managed = (
     policy: Partial<DesktopUpdatePolicy.UpdatePolicy>,
   ): DesktopUpdatePolicy.UpdatePolicy => ({

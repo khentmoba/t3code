@@ -47,34 +47,6 @@ describe("fitPictureInPictureContentSize", () => {
   });
 });
 
-describe("isPreviewEditingShortcut", () => {
-  const input = (platform: NodeJS.Platform, key: string, overrides: Partial<Electron.Input> = {}) =>
-    ({
-      type: "keyDown",
-      key,
-      meta: platform === "darwin",
-      control: platform !== "darwin",
-      shift: false,
-      alt: false,
-      ...overrides,
-    }) as Electron.Input;
-
-  it("recognizes macOS Paste and Match Style when Option changes the key to a symbol", () => {
-    const pasteAndMatchStyle = input("darwin", "◊", { code: "KeyV", alt: true, shift: true });
-    expect(PreviewManager.isPreviewEditingShortcut(pasteAndMatchStyle, "darwin")).toBe(true);
-    for (const modifiers of [
-      { code: "KeyC" },
-      { alt: false },
-      { shift: false },
-      { control: true },
-    ]) {
-      expect(
-        PreviewManager.isPreviewEditingShortcut({ ...pasteAndMatchStyle, ...modifiers }, "darwin"),
-      ).toBe(false);
-    }
-  });
-});
-
 describe("previewWindowOpenAction", () => {
   const details = (overrides: {
     readonly url?: string;
@@ -769,7 +741,7 @@ describe("PreviewManager", () => {
     ["win32", "ctrl+alt+8", "[", "Digit8", false],
     ["win32", "ctrl+alt+k", "K", "KeyK", false],
     ["linux", "ctrl+alt+`", "Dead", "Backquote", false],
-    ["darwin", "ctrl+alt+[", "[", "BracketLeft", true],
+    ["win32", "ctrl+alt+[", "[", "BracketLeft", false],
     ["linux", "ctrl+alt+f7", "F7", "F7", true],
   ] as const)(
     "handles ambiguous preview chords on %s: %s",
@@ -809,9 +781,8 @@ describe("PreviewManager", () => {
   );
 
   effectIt.effect.each([
-    ["darwin", true, false, true],
-    ["darwin", false, true, false],
     ["linux", false, true, true],
+    ["win32", false, true, true],
     ["win32", true, false, false],
   ] as const)(
     "reloads the preview only on the platform refresh chord: %s meta=%s ctrl=%s",
@@ -1032,7 +1003,7 @@ describe("PreviewManager", () => {
         yield* manager.setForwardedShortcuts([{ command: "view.reopenClosed", shortcut }]);
 
         const beforeInput = older.listeners.get("before-input-event")!;
-        const key = { type: "keyDown", meta: true, control: false, alt: false };
+        const key = { type: "keyDown", meta: false, control: true, alt: false };
         beforeInput(
           { preventDefault: vi.fn() } as never,
           { ...key, key: "v", shift: false } as never,
@@ -1083,7 +1054,6 @@ describe("PreviewManager", () => {
   );
 
   effectIt.effect.each([
-    ["darwin", true],
     ["linux", false],
     ["win32", false],
   ] as const)(

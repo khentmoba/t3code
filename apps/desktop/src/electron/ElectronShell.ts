@@ -1,9 +1,7 @@
-import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
 import {
   isLocalEditorFileUrl,
   REMOTE_CAPABLE_EDITOR_IDS,
   remoteSchemeForEditor,
-  type SystemSettingsPane,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -21,7 +19,7 @@ const REMOTE_EDITOR_PROTOCOLS = new Set(
   }),
 );
 
-// "Use T3 Code in another app" opens these apps (apps/web/src/components/mcp/mcpApps.ts). Match
+// "Use Weft in another app" opens these apps (apps/web/src/components/mcp/mcpApps.ts). Match
 // each exact link shape the wizard sends, never a whole scheme.
 const isAppLaunchUrl = (url: URL) =>
   url.protocol === "grokbot:" &&
@@ -77,7 +75,6 @@ export class ElectronShell extends Context.Service<
   ElectronShell,
   {
     readonly openExternal: (rawUrl: unknown) => Effect.Effect<boolean>;
-    readonly openSystemSettings: (pane: SystemSettingsPane) => Effect.Effect<boolean>;
     readonly copyText: (text: string) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/electron/ElectronShell") {}
@@ -95,14 +92,6 @@ export const make = ElectronShell.of({
           ),
         ),
     });
-  }),
-  openSystemSettings: Effect.fn("ElectronShell.openSystemSettings")(function (pane) {
-    return Effect.promise(() =>
-      Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[pane]).then(
-        () => true,
-        () => false,
-      ),
-    );
   }),
   copyText: Effect.fn("ElectronShell.copyText")(function (text) {
     return Effect.promise(() => Electron.clipboard.writeText(text).catch(() => undefined));

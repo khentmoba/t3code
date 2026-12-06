@@ -244,7 +244,7 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("spellchecks preview pages in the OS languages off macOS, like the app window", () =>
+  it.effect("spellchecks preview pages in the OS languages, like the app window", () =>
     Effect.gen(function* () {
       electronApp.preferredSystemLanguages = ["en-GB", "de-DE"];
       const browserSessions = yield* BrowserSession.BrowserSession;
@@ -265,25 +265,11 @@ describe("BrowserSession", () => {
               NodeCrypto.layer,
               layerDialog,
               ElectronApp.layer,
-              Layer.succeed(HostProcess.Platform, "linux"),
+              Layer.succeed(HostProcess.Platform, "win32"),
             ),
           ),
         ),
       ),
-      Effect.ensuring(Effect.sync(() => (electronApp.preferredSystemLanguages = []))),
-    ),
-  );
-
-  it.effect("leaves preview spellcheck to macOS's own checker", () =>
-    Effect.gen(function* () {
-      electronApp.preferredSystemLanguages = ["en-GB"];
-      const browserSessions = yield* BrowserSession.BrowserSession;
-      yield* browserSessions.getSession("scope-a");
-      for (const browserSession of sessions.values()) {
-        assert.strictEqual(browserSession.setSpellCheckerLanguages.mock.calls.length, 0);
-      }
-    }).pipe(
-      Effect.provide(layerDarwin),
       Effect.ensuring(Effect.sync(() => (electronApp.preferredSystemLanguages = []))),
     ),
   );
@@ -407,15 +393,11 @@ describe("BrowserSession", () => {
   );
 
   it("builds the client hints Electron 44's renderer sends", () => {
-    assert.deepStrictEqual(BrowserSession.lowEntropyClientHints("152.0.7977.169", "linux"), {
+    assert.deepStrictEqual(BrowserSession.lowEntropyClientHints("152.0.7977.169", "win32"), {
       "sec-ch-ua": '"Not?A_Brand";v="24", "Chromium";v="152"',
       "sec-ch-ua-mobile": "?0",
-      "sec-ch-ua-platform": '"Linux"',
+      "sec-ch-ua-platform": '"Windows"',
     });
-    assert.strictEqual(
-      BrowserSession.lowEntropyClientHints("152.0.7977.169", "darwin")["sec-ch-ua-platform"],
-      '"macOS"',
-    );
   });
 
   it.effect("grants preview permissions through both the request and check handlers", () =>
@@ -611,110 +593,6 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("asks macOS for the device after the user allows a page", () =>
-    Effect.gen(function* () {
-      const browserSessions = yield* BrowserSession.BrowserSession;
-      const partition = yield* browserSessions.getPartition("scope-a");
-      yield* browserSessions.getSession("scope-a");
-      const requestHandler =
-        sessions.get(partition)?.setPermissionRequestHandler.mock.calls[0]?.[0];
-      assert.isFunction(requestHandler);
-      const requestMedia = (requestingUrl: string, mediaTypes: ReadonlyArray<string>) =>
-        Effect.callback<boolean>((resume) => {
-          requestHandler(null, "media", (granted: boolean) => resume(Effect.succeed(granted)), {
-            requestingUrl,
-            securityOrigin: requestingUrl,
-            mediaTypes,
-            isMainFrame: true,
-          });
-        });
-
-      showMessageBox.mockReset();
-      showMessageBox.mockReturnValue(0);
-      askForMediaAccess.mockReset();
-      askForMediaAccess.mockResolvedValue(true);
-      getMediaAccessStatus.mockReset();
-      getMediaAccessStatus.mockReturnValue("not-determined");
-
-      // A device macOS has not decided yet: ask the OS, which adds T3 Code to Privacy & Security.
-      assert.isTrue(yield* requestMedia("https://first.test/", ["video"]));
-      assert.deepStrictEqual(askForMediaAccess.mock.calls, [["camera"]]);
-      assert.strictEqual(showMessageBox.mock.calls.length, 1);
-
-      // macOS denied one of two devices: the page gets nothing and the user learns where to fix it.
-      askForMediaAccess.mockReset();
-      getMediaAccessStatus.mockImplementation((device) =>
-        device === "camera" ? "not-determined" : "denied",
-      );
-      const recoveryShown = yield* Deferred.make<void>();
-      const recoveryAnswer = Promise.withResolvers<number>();
-      showMessageBox.mockImplementation((options) => {
-        if (options.message.startsWith("macOS blocked")) {
-          Deferred.doneUnsafe(recoveryShown, Effect.void);
-          return recoveryAnswer.promise;
-        }
-        return 0;
-      });
-      assert.isFalse(yield* requestMedia("https://second.test/", ["video", "audio"]));
-      assert.strictEqual(askForMediaAccess.mock.calls.length, 0);
-      yield* Deferred.await(recoveryShown);
-      assert.strictEqual(showMessageBox.mock.calls.length, 3);
-      assert.strictEqual(
-        showMessageBox.mock.calls[1]?.[0].message,
-        "https://second.test wants to use your camera and microphone",
-      );
-      // Only the microphone is blocked, so the message does not send the user looking for Camera.
-      assert.strictEqual(
-        showMessageBox.mock.calls[2]?.[0].message,
-        "macOS blocked T3 Code from using your microphone",
-      );
-      assert.isFalse(yield* requestMedia("https://second.test/", ["video", "audio"]));
-      assert.strictEqual(showMessageBox.mock.calls.length, 3);
-      recoveryAnswer.resolve(0);
-      const checkHandler = sessions.get(partition)?.setPermissionCheckHandler.mock.calls[0]?.[0];
-      assert.isFalse(checkHandler(null, "media", "https://second.test", { mediaType: "audio" }));
-      getMediaAccessStatus.mockReturnValue("granted");
-      assert.isTrue(checkHandler(null, "media", "https://second.test", { mediaType: "audio" }));
-    }).pipe(Effect.provide(layerDarwin)),
-  );
-
-  it.effect("names both devices when macOS blocks both", () =>
-    Effect.gen(function* () {
-      const browserSessions = yield* BrowserSession.BrowserSession;
-      const partition = yield* browserSessions.getPartition("scope-a");
-      yield* browserSessions.getSession("scope-a");
-      const requestHandler =
-        sessions.get(partition)?.setPermissionRequestHandler.mock.calls[0]?.[0];
-      assert.isFunction(requestHandler);
-
-      askForMediaAccess.mockReset();
-      getMediaAccessStatus.mockReset();
-      getMediaAccessStatus.mockReturnValue("denied");
-      const recoveryShown = yield* Deferred.make<string>();
-      showMessageBox.mockReset();
-      showMessageBox.mockImplementation((options) => {
-        if (options.message.startsWith("macOS blocked")) {
-          Deferred.doneUnsafe(recoveryShown, Effect.succeed(options.message));
-        }
-        return 0;
-      });
-
-      const granted = yield* Effect.callback<boolean>((resume) => {
-        requestHandler(null, "media", (value: boolean) => resume(Effect.succeed(value)), {
-          requestingUrl: "https://both.test/",
-          mediaTypes: ["video", "audio"],
-          isMainFrame: true,
-        });
-      });
-      assert.isFalse(granted);
-      assert.strictEqual(askForMediaAccess.mock.calls.length, 0);
-      assert.strictEqual(
-        yield* Deferred.await(recoveryShown),
-        "macOS blocked T3 Code from using your camera and microphone",
-      );
-    }).pipe(Effect.provide(layerDarwin)),
-  );
-
   it.effect("forgets camera answers when the profile's cookies are cleared", () =>
     Effect.gen(function* () {
       const browserSessions = yield* BrowserSession.BrowserSession;
@@ -835,21 +713,6 @@ describe("BrowserSession", () => {
       getMediaAccessStatus.mockReturnValue("not-determined");
       assert.strictEqual(askForMediaAccess.mock.calls.length, 0);
 
-      // The macOS check is still running when cookies are cleared.
-      const systemAsked = yield* Deferred.make<void>();
-      const systemAnswer = Promise.withResolvers<boolean>();
-      showMessageBox.mockReturnValue(0);
-      askForMediaAccess.mockImplementationOnce(() => {
-        Deferred.doneUnsafe(systemAsked, Effect.void);
-        return systemAnswer.promise;
-      });
-      const pendingSystem = yield* Effect.forkChild(requestCamera());
-      yield* Deferred.await(systemAsked);
-      yield* browserSessions.clearCookies([partition]);
-      systemAnswer.resolve(true);
-      assert.isFalse(yield* Fiber.join(pendingSystem));
-      assert.isFalse(checkCamera());
-
       const tabPromptShown = yield* Deferred.make<void>();
       const tabAnswer = Promise.withResolvers<number>();
       showMessageBox.mockImplementationOnce(() => {
@@ -865,7 +728,7 @@ describe("BrowserSession", () => {
       tabAnswer.resolve(0);
       assert.isFalse(yield* Fiber.join(pendingTab));
       assert.isFalse(checkCamera());
-      assert.strictEqual(askForMediaAccess.mock.calls.length, 1);
+      assert.strictEqual(askForMediaAccess.mock.calls.length, 0);
     }).pipe(Effect.provide(layerDarwin)),
   );
 

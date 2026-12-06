@@ -1,5 +1,4 @@
 import { DesktopThemeSchema, type DesktopTheme } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,7 +7,8 @@ import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
 
-import { watchLinuxColorScheme, type LinuxColorScheme } from "./LinuxColorScheme.ts";
+/** Resolved system appearance reported by a watcher (tests inject one; production uses Electron's). */
+export type SystemColorScheme = "dark" | "light" | null;
 
 export class ElectronThemeSetSourceError extends Schema.TaggedError<ElectronThemeSetSourceError>()(
   "ElectronThemeSetSourceError",
@@ -31,7 +31,7 @@ export class ElectronTheme extends Context.Service<
   }
 >()("@t3tools/desktop/electron/ElectronTheme") {}
 
-type WatchSystemColorScheme = (onChange: (scheme: LinuxColorScheme) => void) => {
+type WatchSystemColorScheme = (onChange: (scheme: SystemColorScheme) => void) => {
   readonly stop: () => void;
 };
 
@@ -39,9 +39,7 @@ export const makeWith = Effect.fn("ElectronTheme.make")(function* (
   watchSystemColorScheme: WatchSystemColorScheme | undefined,
 ) {
   let source: DesktopTheme = Electron.nativeTheme.themeSource;
-  let systemScheme: LinuxColorScheme = null;
-  // On Linux, Electron reads the desktop color scheme once and then ignores the settings
-  // portal (electron/electron#48736), so "system" is resolved from the portal directly.
+  let systemScheme: SystemColorScheme = null;
   const apply = () => {
     Electron.nativeTheme.themeSource = source === "system" ? (systemScheme ?? source) : source;
   };
@@ -90,9 +88,6 @@ export const makeWith = Effect.fn("ElectronTheme.make")(function* (
 });
 
 /** @public */
-export const make = Effect.gen(function* () {
-  const platform = yield* HostProcess.Platform;
-  return yield* makeWith(platform === "linux" ? watchLinuxColorScheme : undefined);
-});
+export const make = makeWith(undefined);
 
 export const layer = Layer.effect(ElectronTheme, make);

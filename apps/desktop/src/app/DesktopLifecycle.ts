@@ -3,7 +3,6 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -13,7 +12,6 @@ import type * as Electron from "electron";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
-import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
@@ -189,33 +187,6 @@ function handleBeforeQuit(
   });
 }
 
-function quitFromSignal(
-  signal: "SIGINT" | "SIGTERM",
-  runEffect: <A, E>(
-    effect: Effect.Effect<A, E, DesktopLifecycleRegistrationServices>,
-  ) => Promise<A>,
-  quit: QuitState,
-): void {
-  if (quit.phase === "waiting") {
-    void runEffect(exitIfShutdownStalled(quit, signal));
-    return;
-  }
-  void runEffect(
-    Effect.gen(function* () {
-      yield* Effect.annotateCurrentSpan({ signal });
-      const electronApp = yield* ElectronApp.ElectronApp;
-      const state = yield* DesktopState.DesktopState;
-      const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
-      if (wasQuitting) return;
-      yield* startWaitingForShutdown(quit);
-      yield* logLifecycleInfo("process signal received", { signal });
-      yield* requestDesktopShutdownAndWait();
-      quit.phase = "allowed";
-      yield* electronApp.quit;
-    }).pipe(Effect.withSpan("desktop.lifecycle.processSignal")),
-  );
-}
-
 /** @public */
 export const make = DesktopLifecycle.of({
   relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason) {
@@ -253,7 +224,6 @@ export const make = DesktopLifecycle.of({
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const electronApp = yield* ElectronApp.ElectronApp;
     const electronTheme = yield* ElectronTheme.ElectronTheme;
-    const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
     const quit: QuitState = { phase: "running", waitingSinceNanos: 0n };
@@ -298,16 +268,15 @@ export const make = DesktopLifecycle.of({
         Effect.gen(function* () {
           const app = yield* ElectronApp.ElectronApp;
           const state = yield* DesktopState.DesktopState;
-          if (environment.platform !== "darwin" && !(yield* Ref.get(state.quitting))) {
+          if (!(yield* Ref.get(state.quitting))) {
             yield* app.quit;
           }
         }).pipe(Effect.withSpan("desktop.lifecycle.windowAllClosed")),
       );
     });
 
-    // Electron can exit without before-quit, e.g. when the X11/Wayland connection drops.
-    // Children (the backend too) get SIGTERM while main still holds an AppImage mount open.
-    // Prepended so the record is buffered before the trace sink's own exit flush runs.
+    // Electron can exit without before-quit. Prepended so the record is buffered
+    // before the trace sink's own exit flush runs.
     yield* addScopedListener(
       process,
       "exit",
@@ -318,36 +287,15 @@ export const make = DesktopLifecycle.of({
             // "allowed" without a finished shutdown is the updater's quit; its relaunched app is a child.
             if (quit.phase === "allowed" || (yield* shutdown.isComplete)) return;
             const attributes = { exitCode, quitPhase: quit.phase };
-            yield* Effect.gen(function* () {
-              yield* logLifecycleError(
-                "desktop main process exiting before shutdown completed",
-                attributes,
-              );
-              if (environment.platform !== "linux") return;
-              const killed = stopChildProcessesBeforeExit(process.pid);
-              yield* Effect.annotateCurrentSpan({ killedChildPids: killed });
-            }).pipe(Effect.withSpan("desktop.lifecycle.exit", { attributes }));
+            yield* logLifecycleError(
+              "desktop main process exiting before shutdown completed",
+              attributes,
+            ).pipe(Effect.withSpan("desktop.lifecycle.exit", { attributes }));
           }),
         );
       },
       { prepend: true },
     );
-
-    if (environment.platform !== "win32") {
-      yield* addScopedListener(process, "SIGINT", () => {
-        quitFromSignal("SIGINT", runEffect, quit);
-      });
-      yield* addScopedListener(process, "SIGTERM", () => {
-        quitFromSignal("SIGTERM", runEffect, quit);
-      });
-    }
-
-    // Unscoped: the app scope closes before Electron exits, and every exit path must run this.
-    if (environment.platform === "linux" && Option.isSome(environment.appImagePath)) {
-      yield* Effect.sync(() => {
-        process.once("exit", () => stopZygotesBeforeExit(process.pid));
-      });
-    }
   }).pipe(Effect.withSpan("desktop.lifecycle.register")),
 });
 

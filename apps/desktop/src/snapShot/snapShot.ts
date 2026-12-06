@@ -1,8 +1,4 @@
 // @effect-diagnostics globalTimers:off -- The Electron window-blur handshake uses a native timeout outside any Effect fiber.
-// @effect-diagnostics nodeBuiltinImport:off -- This desktop-only platform check reads procfs and resolves Wayland socket paths with Node.
-
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
 
 import {
   SNAP_SHOT_ACCESSIBILITY_MAX_NODES,
@@ -37,15 +33,9 @@ export const WINDOWS_MODIFIER_PAIR_VIRTUAL_KEYS: Record<
   meta: [0x5b, 0x5c],
 };
 
-export function snapShotShortcutRegistrationFailureMessage(
-  shortcut: SnapShotShortcut,
-  platform: NodeJS.Platform,
-): string {
+export function snapShotShortcutRegistrationFailureMessage(shortcut: SnapShotShortcut): string {
   return isModifierPairShortcut(shortcut)
-    ? `${snapShotModifierPairLabel(
-        snapShotShortcutModifierPair(shortcut),
-        platform === "darwin",
-      )} is not available on this system.`
+    ? `${snapShotModifierPairLabel(snapShotShortcutModifierPair(shortcut), false)} is not available on this system.`
     : "This shortcut is already used by the system or another app.";
 }
 
@@ -465,29 +455,15 @@ export function findAccessibleWindow<
     readonly sourceTitle?: string;
     readonly bounds: WindowBounds;
     readonly clientBounds?: WindowBounds | undefined;
-    readonly platform?: NodeJS.Platform;
-    readonly bundleId?: string | undefined;
   },
-  matchMode: "screen-bounds" | "wayland" = "screen-bounds",
   options: { readonly allowUntitledUniqueBounds?: boolean } = {},
 ): T | undefined {
-  const normalizeTitle = (value: string) => {
-    const title = value.trim();
-    // Terminal apps can animate a leading CLI spinner between capture and AT-SPI lookup.
-    return matchMode === "wayland" ? title.replace(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?:\s+|$)/u, "") : title;
-  };
+  const normalizeTitle = (value: string) => value.trim();
   const titles = new Set(
     [captured.title, captured.sourceTitle ?? ""].map(normalizeTitle).filter(Boolean),
   );
-  // Wayland accessibility providers can expose window size without a screen position.
-  const boundsKeys =
-    matchMode === "wayland"
-      ? (["width", "height"] as const)
-      : (["x", "y", "width", "height"] as const);
-  const candidateBounds =
-    matchMode === "wayland" && captured.clientBounds
-      ? [captured.bounds, captured.clientBounds]
-      : [captured.bounds];
+  const boundsKeys = ["x", "y", "width", "height"] as const;
+  const candidateBounds = [captured.bounds];
   const matchesBounds = (window: T) => {
     const bounds = window.bounds;
     return (
@@ -505,46 +481,13 @@ export function findAccessibleWindow<
     const activeMatches = matches.filter((window) => safeProperty(() => window.active) === true);
     if (activeMatches.length === 1) return activeMatches[0];
     if (matches.length > 1) return undefined;
-    const browserMatch = findBrowserTitleMatch(windows, titles, captured, matchMode, matchesBounds);
-    if (browserMatch) return browserMatch;
   }
-  // GTK4 frames may be unnamed; accept only a PID-scoped unique bounds match, never size alone.
+  // Unnamed frames may be accepted only on a PID-scoped unique bounds match, never size alone.
   if (!options.allowUntitledUniqueBounds) return undefined;
   const boundsMatches = windows.filter(
     (window) => normalizeTitle(window.name ?? "") === "" && matchesBounds(window),
   );
   return boundsMatches.length === 1 ? boundsMatches[0] : undefined;
-}
-
-// Chrome's macOS AX title can append the browser and profile to the captured page title.
-function findBrowserTitleMatch<T extends { readonly name?: string | null }>(
-  windows: readonly T[],
-  titles: ReadonlySet<string>,
-  captured: { readonly platform?: NodeJS.Platform; readonly bundleId?: string | undefined },
-  matchMode: "screen-bounds" | "wayland",
-  matchesBounds: (window: T) => boolean,
-): T | undefined {
-  if (captured.platform !== "darwin" || matchMode !== "screen-bounds") return undefined;
-  const browserName = /^com\.google\.Chrome(?:\.(?:beta|dev|canary))?$/.test(
-    captured.bundleId ?? "",
-  )
-    ? "Google Chrome"
-    : captured.bundleId === "org.chromium.Chromium"
-      ? "Chromium"
-      : undefined;
-  if (!browserName) return undefined;
-  const browserMatches = windows.filter((window) => {
-    if (!matchesBounds(window)) return false;
-    const name = window.name?.trim() ?? "";
-    return [...titles].some((title) => {
-      const prefix = `${title} - ${browserName}`;
-      return (
-        name === prefix ||
-        (name.startsWith(prefix) && /^ [–—-] \S.*$/u.test(name.slice(prefix.length)))
-      );
-    });
-  });
-  return browserMatches.length === 1 ? browserMatches[0] : undefined;
 }
 
 // Keyed by the lowercase tokens parseKeybindingShortcut stores; Electron has no `ArrowUp` token.
@@ -578,35 +521,4 @@ export function toElectronAccelerator(shortcut: SnapShotKeyChord): string {
   if (shortcut.shiftKey) parts.push("Shift");
   parts.push(ELECTRON_KEY_NAMES[shortcut.key] ?? shortcut.key.toUpperCase());
   return parts.join("+");
-}
-
-export function isWaylandSession(
-  platform: NodeJS.Platform,
-  environment: NodeJS.ProcessEnv,
-): boolean {
-  if (platform !== "linux") return false;
-  if (
-    environment.XDG_SESSION_TYPE?.toLowerCase() === "wayland" ||
-    Boolean(environment.WAYLAND_DISPLAY)
-  ) {
-    return true;
-  }
-  if (environment.XDG_SESSION_TYPE?.toLowerCase() === "x11") return false;
-  const runtimeDirectory = environment.XDG_RUNTIME_DIR;
-  if (!runtimeDirectory) return false;
-  try {
-    const liveSockets = new Set(
-      NodeFS.readFileSync("/proc/net/unix", "utf8")
-        .split("\n")
-        .flatMap((line) => line.match(/\s(\/.*)$/)?.[1] ?? []),
-    );
-    return NodeFS.readdirSync(runtimeDirectory, { withFileTypes: true }).some(
-      (entry) =>
-        /^wayland-\d+$/.test(entry.name) &&
-        entry.isSocket() &&
-        liveSockets.has(NodePath.join(runtimeDirectory, entry.name)),
-    );
-  } catch {
-    return false;
-  }
 }

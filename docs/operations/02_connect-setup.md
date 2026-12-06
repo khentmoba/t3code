@@ -65,15 +65,7 @@ The relay sends Android push notifications directly via FCM HTTP v1 (no Expo Pus
 
 ## Desktop passkeys
 
-For a signed macOS build (`com.t3tools.t3code`):
-
-1. Create an explicit macOS App ID with **Associated Domains** and a matching distribution provisioning profile.
-2. In Clerk Native API settings, add an iOS app with the same Apple Team ID and bundle ID, and verify `https://<frontend-api>/.well-known/apple-app-site-association` includes `<TEAM_ID>.com.t3tools.t3code`.
-3. Configure signing per [Apple signing and notarization](./03_release.md#apple-signing-and-notarization-macos). Local signed builds use `T3CODE_APPLE_TEAM_ID`, `T3CODE_MACOS_PROVISIONING_PROFILE`, and optionally `T3CODE_CLERK_PASSKEY_RP_DOMAINS`. Bump the build version after changing Associated Domains so macOS refreshes cached Shared Web Credentials.
-
-Unsigned `dev:desktop` cannot exercise passkeys. For renderer HMR with passkeys, launch an installed signed build against `vp run dev:web`:
-
-```sh
-VITE_DEV_SERVER_URL=http://127.0.0.1:5733 T3CODE_PORT=13773 \
-  "/Applications/T3 Code (Alpha).app/Contents/MacOS/T3 Code (Alpha)"
-```
+The former signed-macOS-build passkey setup (Apple App ID with Associated Domains,
+provisioning profile, and notarization) no longer applies: the Weft desktop app is
+Windows-only and is not built or signed for macOS. Unsigned `dev:desktop` cannot exercise
+passkeys.

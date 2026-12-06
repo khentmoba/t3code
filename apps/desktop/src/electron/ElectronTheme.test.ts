@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { vi } from "vite-plus/test";
 
-import type { LinuxColorScheme } from "./LinuxColorScheme.ts";
+import type { SystemColorScheme } from "./ElectronTheme.ts";
 
 const { nativeTheme } = vi.hoisted(() => ({
   nativeTheme: { themeSource: "system" as "system" | "light" | "dark" },
@@ -14,11 +14,11 @@ import * as ElectronTheme from "./ElectronTheme.ts";
 
 function setup() {
   nativeTheme.themeSource = "system";
-  const portal: { report: (scheme: LinuxColorScheme) => void; stopped: boolean } = {
+  const portal: { report: (scheme: SystemColorScheme) => void; stopped: boolean } = {
     report: () => undefined,
     stopped: false,
   };
-  const watch = (onChange: (scheme: LinuxColorScheme) => void) => {
+  const watch = (onChange: (scheme: SystemColorScheme) => void) => {
     portal.report = onChange;
     return {
       stop: () => {

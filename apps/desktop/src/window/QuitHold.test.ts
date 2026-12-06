@@ -15,8 +15,8 @@ function makeInput(overrides: Partial<QuitHoldKeyInput>): QuitHoldKeyInput {
   return {
     type: "keyDown",
     key: "q",
-    meta: true,
-    control: false,
+    meta: false,
+    control: true,
     alt: false,
     shift: false,
     isAutoRepeat: false,
@@ -26,14 +26,12 @@ function makeInput(overrides: Partial<QuitHoldKeyInput>): QuitHoldKeyInput {
 
 function makeHarness(options?: {
   mode?: QuitConfirmationMode;
-  platform?: NodeJS.Platform;
   getMode?: () => Promise<QuitConfirmationMode>;
 }) {
   const notifications: Array<QuitShortcutHintEvent> = [];
   const concealWindow = vi.fn();
   const quit = vi.fn();
   const handler = makeQuitShortcutHandler({
-    platform: options?.platform ?? "darwin",
     getMode: options?.getMode ?? (() => Promise.resolve(options?.mode ?? "hold")),
     notify: (event) => notifications.push(event),
     concealWindow,

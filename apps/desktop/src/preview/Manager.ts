@@ -510,34 +510,23 @@ export const previewWindowOpenAction = (details: {
     : "navigate";
 };
 
-const isPreviewRefreshShortcut = (input: Electron.Input, platform: NodeJS.Platform): boolean =>
+const isPreviewRefreshShortcut = (input: Electron.Input, _platform: NodeJS.Platform): boolean =>
   input.type === "keyDown" &&
   input.key.toLowerCase() === "r" &&
-  (platform === "darwin" ? input.meta && !input.control : input.control && !input.meta) &&
+  input.control &&
+  !input.meta &&
   !input.shift &&
   !input.alt;
 
-export const isPreviewEditingShortcut = (
-  input: Electron.Input,
-  platform: NodeJS.Platform,
-): boolean => {
-  const isMac = platform === "darwin";
-  if (isMac ? !input.meta || input.control : !input.control || input.meta) return false;
+const isPreviewEditingShortcut = (input: Electron.Input, _platform: NodeJS.Platform): boolean => {
+  if (!input.control || input.meta) return false;
 
   const key = input.key.toLowerCase();
-  // Option changes the DOM key for macOS Paste and Match Style (for example, to ◊).
-  if (isMac && input.alt && input.shift && input.code === "KeyV") return true;
-  if (key === "v" && input.shift) return input.alt === isMac;
+  if (key === "v" && input.shift) return !input.alt;
   if (input.alt) return false;
-  if (key === "z") return !input.shift || platform !== "win32";
+  if (key === "z") return !input.shift;
   if (input.shift) return false;
-  return (
-    key === "a" ||
-    key === "c" ||
-    key === "v" ||
-    key === "x" ||
-    (key === "y" && platform === "win32")
-  );
+  return key === "a" || key === "c" || key === "v" || key === "x" || key === "y";
 };
 
 const isPreviewInputSignal = (value: unknown): value is PreviewInputSignal => {
@@ -1608,20 +1597,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       keys: Parameters<typeof matchesKeybindingShortcut>[0],
       allowDottedIFallback: boolean,
     ) =>
-      !(
-        hostPlatform !== "darwin" &&
-        keys.ctrlKey &&
-        keys.altKey &&
-        /^(?:[^a-zA-Z0-9]|Dead)$/u.test(keys.key)
-      ) &&
+      !(keys.ctrlKey && keys.altKey && /^(?:[^a-zA-Z0-9]|Dead)$/u.test(keys.key)) &&
       forwardedShortcuts.find(({ shortcut }) =>
-        matchesKeybindingShortcut(
-          keys,
-          shortcut,
-          hostPlatform === "darwin" ? "MacIntel" : hostPlatform,
-          undefined,
-          allowDottedIFallback,
-        ),
+        matchesKeybindingShortcut(keys, shortcut, hostPlatform, undefined, allowDottedIFallback),
       );
     const findForwardedShortcut = (keys: Parameters<typeof matchesKeybindingShortcut>[0]) =>
       matchForwardedShortcut(keys, false) ??
@@ -3235,7 +3213,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
               resizable: true,
               skipTaskbar: true,
               backgroundColor: "#111111",
-              ...(hostPlatform === "darwin" ? { type: "panel" as const } : {}),
               webPreferences: {
                 preload: pictureInPicturePreloadPath,
                 backgroundThrottling: false,
@@ -3284,17 +3261,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           },
           () => {
             pictureInPictureWindow.once("closed", onClosed);
-            pictureInPictureWindow.setAlwaysOnTop(
-              true,
-              hostPlatform === "darwin" ? "floating" : "normal",
-            );
-            if (hostPlatform === "darwin") {
-              pictureInPictureWindow.setVisibleOnAllWorkspaces(true, {
-                visibleOnFullScreen: true,
-                // Electron's temporary UIElement transformation would remove the app from the Dock.
-                skipTransformProcessType: true,
-              });
-            }
+            pictureInPictureWindow.setAlwaysOnTop(true, "normal");
             pipWebContents.on("did-finish-load", onDidFinishLoad);
           },
         ).pipe(

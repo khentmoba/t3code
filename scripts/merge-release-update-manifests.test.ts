@@ -15,7 +15,7 @@ releaseDate: '2026-10-22T00:00:00.000Z'
 `;
 
 it.layer(NodeServices.layer)("merge release update manifests", (it) => {
-  it.effect("merges complete macOS and Windows architecture pairs", () =>
+  it.effect("merges complete Windows architecture pairs", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -23,8 +23,6 @@ it.layer(NodeServices.layer)("merge release update manifests", (it) => {
         prefix: "merge-release-update-manifests-",
       });
       const fixtures = {
-        "latest-mac.yml": manifest("T3-Code-1.2.3-arm64.zip"),
-        "latest-mac-x64.yml": manifest("T3-Code-1.2.3-x64.zip"),
         "latest-win-arm64.yml": manifest("T3-Code-1.2.3-arm64.exe"),
         "latest-win-x64.yml": manifest("T3-Code-1.2.3-x64.exe"),
       };
@@ -34,13 +32,9 @@ it.layer(NodeServices.layer)("merge release update manifests", (it) => {
 
       yield* mergeReleaseUpdateManifestFiles(releaseAssetsDir);
 
-      const mac = yield* fs.readFileString(path.join(releaseAssetsDir, "latest-mac.yml"));
       const win = yield* fs.readFileString(path.join(releaseAssetsDir, "latest.yml"));
-      assert.include(mac, "T3-Code-1.2.3-arm64.zip");
-      assert.include(mac, "T3-Code-1.2.3-x64.zip");
       assert.include(win, "T3-Code-1.2.3-arm64.exe");
       assert.include(win, "T3-Code-1.2.3-x64.exe");
-      assert.isFalse(yield* fs.exists(path.join(releaseAssetsDir, "latest-mac-x64.yml")));
       assert.isFalse(yield* fs.exists(path.join(releaseAssetsDir, "latest-win-arm64.yml")));
       assert.isFalse(yield* fs.exists(path.join(releaseAssetsDir, "latest-win-x64.yml")));
     }),
@@ -48,20 +42,12 @@ it.layer(NodeServices.layer)("merge release update manifests", (it) => {
 
   it.effect.each([
     {
-      platform: "macOS",
-      fixtures: ["latest-mac.yml", "latest-win-arm64.yml", "latest-win-x64.yml"],
-    },
-    {
-      platform: "macOS",
-      fixtures: ["latest-mac-x64.yml", "latest-win-arm64.yml", "latest-win-x64.yml"],
+      platform: "Windows",
+      fixtures: ["latest-win-arm64.yml"],
     },
     {
       platform: "Windows",
-      fixtures: ["latest-mac.yml", "latest-mac-x64.yml", "latest-win-arm64.yml"],
-    },
-    {
-      platform: "Windows",
-      fixtures: ["latest-mac.yml", "latest-mac-x64.yml", "latest-win-x64.yml"],
+      fixtures: ["latest-win-x64.yml"],
     },
   ] as const)("refuses a one-architecture $platform release", ({ platform, fixtures }) =>
     Effect.gen(function* () {

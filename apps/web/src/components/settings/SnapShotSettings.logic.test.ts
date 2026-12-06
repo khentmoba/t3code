@@ -24,88 +24,47 @@ it("ignores a stale request after a newer request starts", () => {
   expect(requests.tryBegin()).toBeNull();
 });
 
-it.each(["gnome-extension", "picker"] as const)(
-  "waits for opt-in before presenting %s setup requirements",
-  (linuxBackend) => {
-    const state: DesktopSnapShotState = {
-      mode: "portal",
-      linuxBackend,
-      shortcut: DEFAULT_CLIENT_SETTINGS.snapShotShortcut,
-      shortcutRegistered: false,
-      shortcutMessage: "Shortcut permission needed",
-      message: "Capture needs attention",
-      gnomeExtension: { status: "not-installed", message: "Install the extension" },
-    };
+it("waits for opt-in before presenting setup requirements", () => {
+  const state: DesktopSnapShotState = {
+    mode: "direct",
+    windows: true,
+    shortcut: DEFAULT_CLIENT_SETTINGS.snapShotShortcut,
+    shortcutRegistered: false,
+    shortcutMessage: "Shortcut permission needed",
+    message: "Capture needs attention",
+  };
 
-    expect(DEFAULT_CLIENT_SETTINGS.snapShotEnabled).toBe(false);
-    expect(snapShotStatus(state, false)).toBe("Turn this on to set up snapshots.");
-    expect(snapShotStatus(state, true)).toBe("Capture needs attention");
-  },
-);
+  expect(DEFAULT_CLIENT_SETTINGS.snapShotEnabled).toBe(false);
+  expect(snapShotStatus(state, false)).toBe("Turn this on to set up snapshots.");
+  expect(snapShotStatus(state, true)).toBe("Capture needs attention");
+});
 
 it("distinguishes saved shortcuts from observed delivery without making users repeat setup", () => {
   const state: DesktopSnapShotState = {
-    mode: "portal",
-    linuxBackend: "gnome-extension",
+    mode: "direct",
+    windows: true,
     shortcut: DEFAULT_CLIENT_SETTINGS.snapShotShortcut,
     shortcutRegistered: true,
     shortcutMessage: "Requested",
     message: null,
-    gnomeExtension: { status: "enabled", message: "Running" },
   };
   expect(snapShotSetupSummary(state, true)).toBe("Shortcut saved");
   expect(snapShotSetupButtonLabel(state)).toBe("Manage capture");
   expect(snapShotSetupSummary({ ...state, shortcutVerified: true }, true)).toBe("Ready to capture");
   expect(snapShotSetupButtonLabel({ ...state, shortcutVerified: true })).toBe("Manage capture");
   expect(snapShotSetupButtonLabel({ ...state, shortcutRegistered: false })).toBe("Manage capture");
-  expect(
-    snapShotSetupButtonLabel({
-      ...state,
-      gnomeExtension: { status: "disabled", message: "Enable the extension" },
-    }),
-  ).toBe("Set up GNOME capture");
   expect(snapShotSetupSummary({ ...state, shortcutVerified: true }, false)).toContain(
     "Enable capture",
   );
-  expect(
-    snapShotSetupSummary(
-      {
-        ...state,
-        gnomeExtension: { status: "restart-required", message: "Sign out" },
-        shortcutVerified: true,
-      },
-      true,
-    ),
-  ).toBe("Set up active-window snapshots");
-  expect(
-    snapShotSetupSummary(
-      { ...state, linuxBackend: "niri", gnomeExtension: undefined, shortcutRegistered: false },
-      true,
-    ),
-  ).toBe("Finish shortcut setup");
-  expect(
-    snapShotSetupSummary(
-      { ...state, linuxBackend: "picker", gnomeExtension: undefined, shortcutVerified: true },
-      true,
-    ),
-  ).toBe("Manual capture only. You'll choose a window each time");
-  expect(
-    snapShotSetupSummary(
-      {
-        ...state,
-        linuxBackend: "screenshot-portal",
-        gnomeExtension: { status: "not-installed", message: "Optional extension" },
-        shortcutVerified: true,
-      },
-      true,
-    ),
-  ).toBe("Ready to capture");
+  expect(snapShotSetupSummary({ ...state, shortcutRegistered: false }, true)).toBe(
+    "Finish shortcut setup",
+  );
 });
 
 it("reports pending, denied, and assigned shortcuts without inferring consent from saved keys", () => {
   const state: DesktopSnapShotState = {
-    mode: "portal",
-    linuxBackend: "screenshot-portal",
+    mode: "direct",
+    windows: true,
     shortcut: DEFAULT_CLIENT_SETTINGS.snapShotShortcut,
     shortcutRegistered: false,
     shortcutPending: true,
@@ -123,7 +82,7 @@ it("reports pending, denied, and assigned shortcuts without inferring consent fr
     shortcutMessage: "Desktop shortcut: Press <Shift><Control>2",
   };
   expect(snapShotStatus(approved, true)).toBe("Ready to capture");
-  expect(snapShotShortcutStatus(approved)).toBeNull();
+  expect(snapShotShortcutStatus(approved)).toBe("Shortcut saved.");
   expect(snapShotShortcutStatus({ ...approved, shortcutPending: true })).toContain(
     "Approve the shortcut permission prompt",
   );
@@ -136,31 +95,24 @@ it("reports pending, denied, and assigned shortcuts without inferring consent fr
   ).toBe("Permission wasn't granted");
 });
 
-it("hides macOS setup only while permissions and the shortcut are all in place", () => {
+it("treats a Windows state as setup-complete only when the desktop reports Windows", () => {
   const ready: DesktopSnapShotState = {
     mode: "direct",
+    windows: true,
     shortcut: DEFAULT_CLIENT_SETTINGS.snapShotShortcut,
     shortcutRegistered: true,
     shortcutMessage: null,
     message: null,
-    macPermissions: { screenRecording: true, accessibility: true },
   };
   expect(snapShotSetupComplete(ready, true)).toBe(true);
-  expect(snapShotSetupComplete({ ...ready, macPermissions: undefined }, true)).toBe(false);
-  expect(snapShotSetupComplete({ ...ready, shortcutRegistered: false }, true)).toBe(false);
+  expect(snapShotSetupComplete({ ...ready, windows: undefined }, true)).toBe(false);
+  expect(snapShotSetupComplete({ ...ready, shortcutRegistered: false }, true)).toBe(true);
   const revoked = {
     ...ready,
-    macPermissions: { screenRecording: true, accessibility: false },
-    message: "Allow Accessibility in System Settings, then restart T3 Code.",
+    windows: undefined,
+    message: "Allow the capture permission, then restart Weft.",
   };
   expect(snapShotSetupComplete(revoked, true)).toBe(false);
   expect(snapShotStatus(revoked, true)).toBe("Capture needs attention");
   expect(snapShotSetupButtonLabel(revoked)).toBe("Continue setup");
-  expect(snapShotSetupComplete({ ...revoked, message: null }, false)).toBe(true);
-  expect(
-    snapShotSetupComplete(
-      { ...ready, windows: true, macPermissions: undefined, shortcutRegistered: false },
-      true,
-    ),
-  ).toBe(true);
 });
